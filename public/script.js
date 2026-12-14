@@ -9,6 +9,7 @@ let activeProfileTab = "orders";
 let activeLoanFilter = "RESERVED";
 let toastTimer;
 let knownGenres = null;
+let favoriteBookIds = new Set();
 let selectedBook = null;
 let previewBook = null;
 let previewRequestId = 0;
@@ -82,9 +83,12 @@ function setActiveView(viewId) {
     loadNewArrivals();
   } else if (viewId === "profile-view") {
     if (currentUser && currentUser.role === "READER") {
-      loadReaderOrders().catch((error) => showToast(error.message, true));
-      if (activeProfileTab === "loans") {
+      if (activeProfileTab === "orders") {
+        loadReaderOrders().catch((error) => showToast(error.message, true));
+      } else if (activeProfileTab === "loans") {
         loadReaderLoans().catch((error) => showToast(error.message, true));
+      } else {
+        loadReaderFavorites().catch((error) => showToast(error.message, true));
       }
     } else if (currentUser && ["ADMIN", "CASHIER"].includes(currentUser.role)) {
       loadStaffLoans().catch((error) => showToast(error.message, true));
@@ -200,6 +204,9 @@ function updateUserInterface() {
 
   if (isLoggedIn && currentUser.role === "READER") {
     loadReaderLoans().catch((error) => showToast(error.message, true));
+    loadReaderFavorites().catch((error) => showToast(error.message, true));
+  } else {
+    favoriteBookIds.clear();
   }
   if (isStaff) {
     loadStaffLoans().catch((error) => showToast(error.message, true));
@@ -309,6 +316,22 @@ function createCoverImage(book, index) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function bookRatingLabel(book) {
+  const reviewCount = Number(book.reviewCount) || 0;
+  return reviewCount > 0
+    ? `★ ${Number(book.averageRating).toFixed(1)} · ${reviewCount} ${reviewCountLabel(reviewCount)}`
+    : "Ще немає оцінок";
+}
+
+function reviewCountLabel(count) {
+  const lastTwoDigits = count % 100;
+  const lastDigit = count % 10;
+  if (lastTwoDigits >= 11 && lastTwoDigits <= 14) return "відгуків";
+  if (lastDigit === 1) return "відгук";
+  if (lastDigit >= 2 && lastDigit <= 4) return "відгуки";
+  return "відгуків";
+}
+
 function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-count") {
   const grid = document.querySelector(gridSelector);
   const count = document.querySelector(countSelector);
@@ -355,6 +378,9 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
     const author = document.createElement("p");
     author.className = "book-author";
     author.textContent = `${book.author} · ${book.publishYear}`;
+    const rating = document.createElement("p");
+    rating.className = "book-rating";
+    rating.textContent = bookRatingLabel(book);
     const description = document.createElement("p");
     description.className = "muted-text";
     description.textContent = book.description;
@@ -438,6 +464,20 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
 
     const actions = document.createElement("div");
     actions.className = "book-actions";
+    if (currentUser && currentUser.role === "READER") {
+      const favoriteButton = document.createElement("button");
+      const isFavorite = favoriteBookIds.has(book.id);
+      favoriteButton.type = "button";
+      favoriteButton.className = `button button-quiet${isFavorite ? " is-favorite" : ""}`;
+      favoriteButton.textContent = isFavorite ? "★ В обраному" : "☆ В обране";
+      favoriteButton.setAttribute("aria-pressed", String(isFavorite));
+      favoriteButton.setAttribute(
+        "aria-label",
+        `${isFavorite ? "Вилучити з обраного" : "Додати до обраного"}: ${book.title}`
+      );
+      favoriteButton.addEventListener("click", () => toggleBookFavorite(book.id));
+      actions.append(favoriteButton);
+    }
     const detailsButton = document.createElement("button");
     detailsButton.type = "button";
     detailsButton.className = "button button-quiet";
@@ -500,7 +540,7 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
       actions.append(deleteButton);
     }
 
-    info.append(genre, title, author, description, priceRow);
+    info.append(genre, title, author, rating, description, priceRow);
     if (stockEditor) info.append(stockEditor);
     info.append(actions);
     card.append(cover, info);
@@ -537,7 +577,75 @@ function openBookDialog(book, index) {
   reserveButton.disabled = book.availableCopies < 1;
   addButton.textContent = currentUser ? "Додати до кошика" : "Увійти для покупки";
   reserveButton.textContent = currentUser ? "Забронювати" : "Увійти для бронювання";
+  const reviewForm = document.querySelector("#book-review-form");
+  reviewForm.reset();
+  reviewForm.hidden = !currentUser;
+  document.querySelector("#book-review-login").hidden = Boolean(currentUser);
   dialog.showModal();
+  loadBookReviews(book.id).catch((error) => showToast(error.message, true));
+}
+
+async function loadBookReviews(bookId) {
+  const result = await api(`/api/books/${bookId}/reviews`);
+  const summary = document.querySelector("#book-review-summary");
+  summary.textContent = result.reviewCount > 0
+    ? `★ ${Number(result.averageRating).toFixed(1)} / 5 · ${result.reviewCount} ${reviewCountLabel(result.reviewCount)}`
+    : "Ще немає оцінок";
+
+  const list = document.querySelector("#book-review-list");
+  list.replaceChildren();
+  if (result.reviews.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Поки ніхто не залишив відгук.";
+    list.append(empty);
+    return;
+  }
+
+  for (const review of result.reviews) {
+    const item = document.createElement("article");
+    item.className = "review-card";
+    const heading = document.createElement("div");
+    heading.className = "review-heading";
+    const author = document.createElement("strong");
+    author.textContent = review.fullName;
+    const rating = document.createElement("span");
+    rating.className = "review-stars";
+    rating.setAttribute("aria-label", `Оцінка: ${review.rating} з 5`);
+    rating.textContent = `${"★".repeat(review.rating)}${"☆".repeat(5 - review.rating)}`;
+    heading.append(author, rating);
+    const text = document.createElement("p");
+    text.textContent = review.reviewText;
+    const date = document.createElement("time");
+    date.textContent = formatDate(review.createdAt);
+    item.append(heading, text, date);
+    list.append(item);
+  }
+}
+
+async function submitBookReview(event) {
+  event.preventDefault();
+  if (!selectedBook || !currentUser) return;
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const submitButton = formElement.querySelector("button[type='submit']");
+  submitButton.disabled = true;
+  try {
+    const result = await api(`/api/books/${selectedBook.id}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({
+        rating: Number(form.get("rating")),
+        reviewText: form.get("reviewText")
+      })
+    });
+    showToast(result.message);
+    await loadBookReviews(selectedBook.id);
+    await refreshCatalogViews();
+  } catch (error) {
+    showToast(error.message || "Не вдалося зберегти відгук.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
 }
 
 function updateReaderProgress() {
@@ -748,6 +856,7 @@ async function submitOrder(event) {
     activeProfileTab = "orders";
     document.querySelector("#orders-panel").hidden = false;
     document.querySelector("#loans-panel").hidden = true;
+    document.querySelector("#favorites-panel").hidden = true;
     document.querySelectorAll("[data-profile-tab]").forEach((tab) => {
       const isActive = tab.dataset.profileTab === activeProfileTab;
       tab.classList.toggle("is-active", isActive);
@@ -892,6 +1001,66 @@ async function loadReaderOrders() {
     total.textContent = `Разом: ${formatPrice(order.totalPrice, order)}`;
     card.append(heading, date, items, total);
     list.append(card);
+  }
+}
+
+async function loadReaderFavorites() {
+  if (!currentUser || currentUser.role !== "READER") return;
+  const result = await api("/api/my-favorites");
+  favoriteBookIds = new Set(result.books.map((book) => book.id));
+  const list = document.querySelector("#reader-favorites");
+  list.replaceChildren();
+
+  if (result.books.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "В обраному ще немає книг. Додайте їх із каталогу.";
+    list.append(empty);
+  } else {
+    for (const [index, book] of result.books.entries()) {
+      const item = document.createElement("article");
+      item.className = "favorite-item";
+      const details = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = book.title;
+      const author = document.createElement("p");
+      author.textContent = `${book.author} · ${book.genre}`;
+      const rating = document.createElement("p");
+      rating.className = "book-rating";
+      rating.textContent = bookRatingLabel(book);
+      details.append(title, author, rating);
+      const actions = document.createElement("div");
+      actions.className = "favorite-actions";
+      const detailsButton = document.createElement("button");
+      detailsButton.className = "button button-quiet";
+      detailsButton.type = "button";
+      detailsButton.textContent = "Докладніше";
+      detailsButton.addEventListener("click", () => openBookDialog(book, index));
+      const removeButton = document.createElement("button");
+      removeButton.className = "button button-quiet";
+      removeButton.type = "button";
+      removeButton.textContent = "Вилучити";
+      removeButton.addEventListener("click", () => toggleBookFavorite(book.id));
+      actions.append(detailsButton, removeButton);
+      item.append(details, actions);
+      list.append(item);
+    }
+  }
+
+  if (!document.querySelector("#catalog-view").hidden) loadBooks();
+  if (!document.querySelector("#new-arrivals-view").hidden) loadNewArrivals();
+}
+
+async function toggleBookFavorite(bookId) {
+  const isFavorite = favoriteBookIds.has(bookId);
+  try {
+    const result = await api(`/api/books/${bookId}/favorite`, {
+      method: isFavorite ? "DELETE" : "POST"
+    });
+    showToast(result.message);
+    await loadReaderFavorites();
+  } catch (error) {
+    showToast(error.message || "Не вдалося змінити обране.", true);
   }
 }
 
@@ -1280,6 +1449,11 @@ document.querySelector("#close-book-dialog").addEventListener("click", () => {
 document.querySelector("#book-dialog").addEventListener("click", (event) => {
   if (event.target === event.currentTarget) event.currentTarget.close();
 });
+document.querySelector("#book-review-form").addEventListener("submit", submitBookReview);
+document.querySelector("#book-review-login").addEventListener("click", () => {
+  document.querySelector("#book-dialog").close();
+  openAuthDialog("login");
+});
 document.querySelector("#book-dialog-add").addEventListener("click", () => {
   if (!selectedBook) return;
   if (!currentUser) {
@@ -1414,6 +1588,7 @@ document.querySelectorAll("[data-profile-tab]").forEach((button) => {
     activeProfileTab = button.dataset.profileTab;
     document.querySelector("#orders-panel").hidden = activeProfileTab !== "orders";
     document.querySelector("#loans-panel").hidden = activeProfileTab !== "loans";
+    document.querySelector("#favorites-panel").hidden = activeProfileTab !== "favorites";
     document.querySelectorAll("[data-profile-tab]").forEach((tab) => {
       const isActive = tab === button;
       tab.classList.toggle("is-active", isActive);
@@ -1421,8 +1596,10 @@ document.querySelectorAll("[data-profile-tab]").forEach((button) => {
     });
     if (activeProfileTab === "orders") {
       loadReaderOrders().catch((error) => showToast(error.message, true));
-    } else {
+    } else if (activeProfileTab === "loans") {
       loadReaderLoans().catch((error) => showToast(error.message, true));
+    } else {
+      loadReaderFavorites().catch((error) => showToast(error.message, true));
     }
   });
 });

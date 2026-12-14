@@ -125,6 +125,12 @@ function loanFineFields(alias = "loans") {
   return `${overdueDays} AS overdueDays, (${overdueDays}) * ${LOAN_FINE_PER_DAY} AS fineAmount`;
 }
 
+function bookRatingFields(alias = "books") {
+  return `(SELECT ROUND(AVG(book_reviews.rating), 1)
+           FROM book_reviews WHERE book_reviews.bookId = ${alias}.id) AS averageRating,
+          (SELECT COUNT(*) FROM book_reviews WHERE book_reviews.bookId = ${alias}.id) AS reviewCount`;
+}
+
 async function createTables() {
   await db.exec("PRAGMA foreign_keys = ON");
 
@@ -167,6 +173,28 @@ async function createTables() {
       dueAt TEXT,
       returnRequestedAt TEXT,
       extensionCount INTEGER NOT NULL DEFAULT 0 CHECK (extensionCount >= 0),
+      FOREIGN KEY (userId) REFERENCES users(id),
+      FOREIGN KEY (bookId) REFERENCES books(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS book_reviews (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      bookId INTEGER NOT NULL,
+      rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      reviewText TEXT NOT NULL CHECK (length(trim(reviewText)) BETWEEN 1 AND 2000),
+      createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (userId, bookId),
+      FOREIGN KEY (userId) REFERENCES users(id),
+      FOREIGN KEY (bookId) REFERENCES books(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS favorites (
+      userId INTEGER NOT NULL,
+      bookId INTEGER NOT NULL,
+      createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (userId, bookId),
       FOREIGN KEY (userId) REFERENCES users(id),
       FOREIGN KEY (bookId) REFERENCES books(id)
     );
@@ -688,6 +716,7 @@ app.get("/api/books", asyncRoute(async (req, res) => {
   const books = await db.all(
     `SELECT id, title, author, publishYear, genre, description, isbn,
             coverUrl, price, totalCopies, availableCopies,
+            ${bookRatingFields()},
             CASE WHEN TRIM(previewText) <> '' THEN 1 ELSE 0 END AS hasPreview
      FROM books ${where} ORDER BY title COLLATE NOCASE`,
     ...parameters
@@ -718,6 +747,139 @@ app.get(
       author: book.author,
       previewText: previewText.slice(0, MAX_PREVIEW_TEXT_LENGTH)
     });
+  })
+);
+
+app.get(
+  "/api/books/:id/reviews",
+  asyncRoute(async (req, res) => {
+    const bookId = Number(req.params.id);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер книги.");
+    }
+
+    const book = await db.get(
+      "SELECT id FROM books WHERE id = ? AND isActive = 1",
+      bookId
+    );
+    if (!book) throw new HttpError(404, "Книгу не знайдено.");
+
+    const reviews = await db.all(
+      `SELECT book_reviews.rating, book_reviews.reviewText, book_reviews.createdAt,
+              users.fullName
+       FROM book_reviews
+       JOIN users ON users.id = book_reviews.userId
+       WHERE book_reviews.bookId = ?
+       ORDER BY book_reviews.updatedAt DESC, book_reviews.id DESC`,
+      bookId
+    );
+    const rating = await db.get(
+      "SELECT ROUND(AVG(rating), 1) AS averageRating, COUNT(*) AS reviewCount FROM book_reviews WHERE bookId = ?",
+      bookId
+    );
+    res.json({ reviews, ...rating });
+  })
+);
+
+app.post(
+  "/api/books/:id/reviews",
+  authenticate,
+  requireRole("ADMIN", "CASHIER", "READER"),
+  asyncRoute(async (req, res) => {
+    const bookId = Number(req.params.id);
+    const { rating, reviewText } = req.body;
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер книги.");
+    }
+    if (
+      !Number.isInteger(rating) || rating < 1 || rating > 5 ||
+      typeof reviewText !== "string" ||
+      reviewText.trim().length < 1 || reviewText.trim().length > 2000
+    ) {
+      throw new HttpError(400, "Оцінка має бути від 1 до 5 зірок, а відгук — до 2000 символів.");
+    }
+
+    const book = await db.get(
+      "SELECT id FROM books WHERE id = ? AND isActive = 1",
+      bookId
+    );
+    if (!book) throw new HttpError(404, "Книгу не знайдено.");
+
+    await db.run(
+      `INSERT INTO book_reviews (userId, bookId, rating, reviewText)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (userId, bookId) DO UPDATE SET
+         rating = excluded.rating,
+         reviewText = excluded.reviewText,
+         updatedAt = CURRENT_TIMESTAMP`,
+      req.user.id,
+      bookId,
+      rating,
+      reviewText.trim()
+    );
+    res.json({ message: "Ваш відгук збережено." });
+  })
+);
+
+app.get(
+  "/api/my-favorites",
+  authenticate,
+  requireRole("READER"),
+  asyncRoute(async (req, res) => {
+    const books = await db.all(
+      `SELECT books.id, books.title, books.author, books.publishYear, books.genre,
+              books.description, books.isbn, books.coverUrl, books.price,
+              books.totalCopies, books.availableCopies, ${bookRatingFields()}
+       FROM favorites
+       JOIN books ON books.id = favorites.bookId
+       WHERE favorites.userId = ? AND books.isActive = 1
+       ORDER BY favorites.createdAt DESC`,
+      req.user.id
+    );
+    res.json({ books });
+  })
+);
+
+app.post(
+  "/api/books/:id/favorite",
+  authenticate,
+  requireRole("READER"),
+  asyncRoute(async (req, res) => {
+    const bookId = Number(req.params.id);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер книги.");
+    }
+    const book = await db.get(
+      "SELECT id FROM books WHERE id = ? AND isActive = 1",
+      bookId
+    );
+    if (!book) throw new HttpError(404, "Книгу не знайдено.");
+
+    await db.run(
+      "INSERT OR IGNORE INTO favorites (userId, bookId) VALUES (?, ?)",
+      req.user.id,
+      bookId
+    );
+    res.json({ message: "Книгу додано до обраного." });
+  })
+);
+
+app.delete(
+  "/api/books/:id/favorite",
+  authenticate,
+  requireRole("READER"),
+  asyncRoute(async (req, res) => {
+    const bookId = Number(req.params.id);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер книги.");
+    }
+
+    await db.run(
+      "DELETE FROM favorites WHERE userId = ? AND bookId = ?",
+      req.user.id,
+      bookId
+    );
+    res.json({ message: "Книгу вилучено з обраного." });
   })
 );
 

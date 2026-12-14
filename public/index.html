@@ -206,6 +206,7 @@
           <div class="tabs profile-tabs" role="tablist" aria-label="Розділи профілю читача">
             <button id="orders-tab" class="tab-button is-active" type="button" role="tab" aria-selected="true" aria-controls="orders-panel" data-profile-tab="orders">Замовлення та покупки</button>
             <button id="loans-tab" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="loans-panel" data-profile-tab="loans">Мої книги</button>
+            <button id="favorites-tab" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="favorites-panel" data-profile-tab="favorites">В обраному</button>
           </div>
           <div id="orders-panel" class="profile-pane" role="tabpanel" aria-labelledby="orders-tab">
             <div id="reader-orders" class="order-list" aria-live="polite"></div>
@@ -217,6 +218,9 @@
               <button class="tab-button" type="button" role="tab" aria-selected="false" data-loan-filter="RETURNED">Історія</button>
             </div>
             <div id="reader-loans" class="loan-list"></div>
+          </div>
+          <div id="favorites-panel" class="profile-pane" role="tabpanel" aria-labelledby="favorites-tab" hidden>
+            <div id="reader-favorites" class="favorite-list"></div>
           </div>
         </section>
 
@@ -399,6 +403,29 @@
           </div>
         </div>
       </div>
+      <section class="book-reviews" aria-labelledby="book-reviews-title">
+        <div class="review-section-heading">
+          <h3 id="book-reviews-title">Оцінки та відгуки</h3>
+          <p id="book-review-summary" class="book-rating"></p>
+        </div>
+        <div id="book-review-list" class="review-list" aria-live="polite"></div>
+        <form id="book-review-form" class="review-form" hidden>
+          <label>Ваша оцінка
+            <select name="rating" required>
+              <option value="5">5 зірок</option>
+              <option value="4">4 зірки</option>
+              <option value="3">3 зірки</option>
+              <option value="2">2 зірки</option>
+              <option value="1">1 зірка</option>
+            </select>
+          </label>
+          <label>Відгук
+            <textarea name="reviewText" rows="4" maxlength="2000" required></textarea>
+          </label>
+          <button class="button button-primary" type="submit">Зберегти відгук</button>
+        </form>
+        <button id="book-review-login" class="button button-quiet" type="button" hidden>Увійдіть, щоб залишити відгук</button>
+      </section>
     </dialog>
 
     <dialog id="preview-reader-dialog" class="preview-dialog reader-theme-light" aria-labelledby="preview-reader-title">

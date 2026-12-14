@@ -528,6 +528,13 @@ h1 {
   font-size: 13px;
 }
 
+.book-rating {
+  margin-bottom: 10px;
+  color: #9a6b22;
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .book-info > .muted-text {
   display: -webkit-box;
   min-height: 4.65em;
@@ -1264,6 +1271,107 @@ h1 {
 .book-dialog-actions {
   display: grid;
   gap: 10px;
+}
+
+.book-reviews {
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.review-section-heading,
+.review-heading,
+.favorite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.review-section-heading h3,
+.favorite-item h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.review-section-heading .book-rating {
+  margin: 0;
+}
+
+.review-list,
+.favorite-list {
+  display: grid;
+  gap: 12px;
+}
+
+.review-card,
+.favorite-item {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+
+.review-card p,
+.favorite-item p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.review-card time {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.review-stars {
+  color: #9a6b22;
+  letter-spacing: 0.08em;
+}
+
+.review-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.review-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.review-form select,
+.review-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.review-form textarea {
+  resize: vertical;
+}
+
+.favorite-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.favorite-actions .button {
+  white-space: nowrap;
+}
+
+.is-favorite {
+  color: #8a5d19;
 }
 
 .preview-dialog {
