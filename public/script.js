@@ -11,6 +11,8 @@ let toastTimer;
 let knownGenres = null;
 let selectedBook = null;
 let currencySettings = { currencyCode: "UAH", exchangeRate: 1 };
+let searchTimer;
+let catalogRequestId = 0;
 
 function readSavedUser() {
   try {
@@ -683,22 +685,27 @@ async function loadBooks() {
   const params = new URLSearchParams();
   const search = document.querySelector("#search-input").value.trim();
   const genre = document.querySelector("#genre-filter").value;
+  const availability = document.querySelector("#availability-filter").value;
   if (search) params.set("search", search);
   if (genre) params.set("genre", genre);
+  if (availability) params.set("availability", availability);
 
+  const requestId = ++catalogRequestId;
   showCatalogNotice("");
   try {
     const query = params.toString();
     const result = await api(`/api/books${query ? `?${query}` : ""}`);
+    if (requestId !== catalogRequestId) return;
     const books = result.books;
-    if (!search && !genre) {
+    if (!search && !genre && !availability) {
       knownGenres = null;
       updateGenreOptions(books);
     }
-    const onlyAvailable = document.querySelector("#available-filter").checked;
-    renderBooks(onlyAvailable ? books.filter((book) => book.availableCopies > 0) : books);
+    renderBooks(books);
   } catch (error) {
-    showCatalogNotice(error.message || "Не вдалося завантажити каталог.");
+    if (requestId === catalogRequestId) {
+      showCatalogNotice(error.message || "Не вдалося завантажити каталог.");
+    }
   }
 }
 
@@ -1094,10 +1101,15 @@ document.querySelector("#auth-form").addEventListener("submit", async (event) =>
 
 document.querySelector("#search-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  window.clearTimeout(searchTimer);
   loadBooks();
 });
+document.querySelector("#search-input").addEventListener("input", () => {
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(loadBooks, 250);
+});
 document.querySelector("#genre-filter").addEventListener("change", loadBooks);
-document.querySelector("#available-filter").addEventListener("change", loadBooks);
+document.querySelector("#availability-filter").addEventListener("change", loadBooks);
 
 document.querySelectorAll("[data-loan-filter]").forEach((button) => {
   button.addEventListener("click", () => {

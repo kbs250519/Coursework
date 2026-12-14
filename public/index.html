@@ -45,7 +45,7 @@
           <form id="search-form" class="search-bar">
             <label class="visually-hidden" for="search-input">Пошук за назвою, автором або ISBN</label>
             <span class="search-icon" aria-hidden="true">⌕</span>
-            <input id="search-input" type="search" placeholder="Назва книги, автор або ISBN">
+            <input id="search-input" type="search" maxlength="100" autocomplete="off" placeholder="Назва книги, автор або ISBN">
             <button type="submit">Знайти</button>
           </form>
           <button class="hero-cart-link" type="button" data-view="cart-view">
@@ -78,10 +78,12 @@
           <select id="genre-filter">
             <option value="">Усі жанри</option>
           </select>
-          <label class="checkbox-label" for="available-filter">
-            <input id="available-filter" type="checkbox">
-            Лише в наявності
-          </label>
+          <label for="availability-filter">Наявність</label>
+          <select id="availability-filter">
+            <option value="">Будь-який статус</option>
+            <option value="available">В наявності</option>
+            <option value="unavailable">Немає в наявності</option>
+          </select>
         </div>
 
         <div id="notice" class="notice" role="status" hidden></div>
@@ -256,44 +258,44 @@
           <form id="add-book-form" class="panel-card form-grid">
             <h3 class="full-width">Додати книгу до каталогу</h3>
             <label>Назва книги
-              <input name="title" required>
+              <input name="title" maxlength="200" required>
             </label>
             <label>Автор
-              <input name="author" required>
+              <input name="author" maxlength="160" required>
             </label>
             <label>ISBN
-              <input name="isbn" required>
+              <input name="isbn" maxlength="20" required>
             </label>
             <label>Рік видання
               <input name="publishYear" type="number" min="0" max="2100" required>
             </label>
             <label>Жанр
-              <input name="genre" required placeholder="Наприклад, Класика">
+              <input name="genre" maxlength="80" required placeholder="Наприклад, Класика">
             </label>
             <label>Кількість примірників
-              <input name="totalCopies" type="number" min="1" value="1" required>
+              <input name="totalCopies" type="number" min="1" max="100000" value="1" required>
             </label>
             <label>Ціна (₴)
-              <input name="price" type="number" min="0" step="0.01" value="0" required>
+              <input name="price" type="number" min="0" max="1000000000" step="0.01" value="0" required>
             </label>
             <label class="full-width">Посилання на обкладинку (необов’язково)
               <input name="coverUrl" type="url" placeholder="https://...">
             </label>
             <label class="full-width">Опис
-              <textarea name="description" rows="3" required></textarea>
+              <textarea name="description" rows="3" maxlength="2000" required></textarea>
             </label>
             <button class="button button-primary full-width" type="submit">Додати до каталогу</button>
           </form>
           <form id="create-staff-form" class="panel-card form-grid">
             <h3 class="full-width">Створити профіль працівника</h3>
             <label>Ім’я та прізвище
-              <input name="fullName" minlength="2" required>
+              <input name="fullName" minlength="2" maxlength="120" required>
             </label>
             <label>Робоча електронна пошта
-              <input name="email" type="email" required>
+              <input name="email" type="email" maxlength="254" required>
             </label>
             <label>Пароль
-              <input name="password" type="password" minlength="8" required>
+              <input name="password" type="password" minlength="8" maxlength="128" required>
             </label>
             <label>Роль
               <select name="role" required>
@@ -389,13 +391,13 @@
       </div>
       <form id="auth-form" class="auth-form">
         <label id="name-field" hidden>Ім’я та прізвище
-          <input name="fullName" minlength="2" autocomplete="name">
+          <input name="fullName" minlength="2" maxlength="120" autocomplete="name">
         </label>
         <label>Електронна пошта
-          <input name="email" type="email" autocomplete="email" required>
+          <input name="email" type="email" maxlength="254" autocomplete="email" required>
         </label>
         <label>Пароль
-          <input name="password" type="password" minlength="8" autocomplete="current-password" required>
+          <input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required>
         </label>
         <button id="auth-submit" class="button button-primary" type="submit">Увійти</button>
       </form>

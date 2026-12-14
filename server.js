@@ -429,8 +429,12 @@ app.post("/api/register", asyncRoute(async (req, res) => {
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body.password === "string" ? req.body.password : "";
 
-  if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
-    throw new HttpError(400, "Вкажіть ім’я, коректну електронну адресу та пароль від 8 символів.");
+  if (
+    fullName.length < 2 || fullName.length > 120 ||
+    email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    password.length < 8 || password.length > 128
+  ) {
+    throw new HttpError(400, "Перевірте ім’я (2–120 символів), електронну адресу та пароль (8–128 символів).");
   }
 
   const passwordHash = await hashPassword(password);
@@ -451,6 +455,9 @@ app.post("/api/register", asyncRoute(async (req, res) => {
 app.post("/api/login", asyncRoute(async (req, res) => {
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body.password === "string" ? req.body.password : "";
+  if (email.length > 254 || password.length > 128) {
+    throw new HttpError(400, "Перевірте електронну адресу та довжину пароля.");
+  }
   const user = await db.get("SELECT * FROM users WHERE email = ?", email);
 
   if (!user || !(await checkPassword(password, user.passwordHash))) {
@@ -472,8 +479,10 @@ app.post(
 
     if (
       fullName.length < 2 ||
+      fullName.length > 120 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-      password.length < 8 ||
+      email.length > 254 ||
+      password.length < 8 || password.length > 128 ||
       !["ADMIN", "CASHIER"].includes(role)
     ) {
       throw new HttpError(400, "Перевірте ім’я, електронну адресу, пароль і роль працівника.");
@@ -539,14 +548,39 @@ app.get("/api/books", asyncRoute(async (req, res) => {
   const conditions = ["isActive = 1"];
   const parameters = [];
 
-  if (typeof req.query.search === "string" && req.query.search.trim()) {
-    const search = `%${req.query.search.trim()}%`;
-    conditions.push("(title LIKE ? OR author LIKE ? OR isbn LIKE ?)");
-    parameters.push(search, search, search);
+  if (req.query.search !== undefined) {
+    if (typeof req.query.search !== "string") {
+      throw new HttpError(400, "Пошуковий запит має бути одним текстовим значенням.");
+    }
+    const searchText = req.query.search.trim();
+    if (searchText.length > 100) {
+      throw new HttpError(400, "Пошуковий запит не може перевищувати 100 символів.");
+    }
+    if (searchText) {
+      const escapedSearch = searchText.replace(/[\\%_]/g, "\\$&");
+      const search = `%${escapedSearch}%`;
+      conditions.push(
+        "(title LIKE ? ESCAPE '\\' OR author LIKE ? ESCAPE '\\' OR isbn LIKE ? ESCAPE '\\')"
+      );
+      parameters.push(search, search, search);
+    }
   }
-  if (typeof req.query.genre === "string" && req.query.genre.trim()) {
-    conditions.push("genre = ?");
-    parameters.push(req.query.genre.trim());
+  if (req.query.genre !== undefined) {
+    if (typeof req.query.genre !== "string" || req.query.genre.length > 80) {
+      throw new HttpError(400, "Жанр має бути текстом не довше 80 символів.");
+    }
+    if (req.query.genre.trim()) {
+      conditions.push("genre = ?");
+      parameters.push(req.query.genre.trim());
+    }
+  }
+  if (req.query.availability !== undefined) {
+    if (!["available", "unavailable"].includes(req.query.availability)) {
+      throw new HttpError(400, "Статус наявності має бути available або unavailable.");
+    }
+    conditions.push(req.query.availability === "available"
+      ? "availableCopies > 0"
+      : "availableCopies = 0");
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -566,24 +600,26 @@ app.post(
   requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
     const { title, author, publishYear, genre, description, isbn, coverUrl, totalCopies } = req.body;
-    const year = Number(publishYear);
-    const copies = Number(totalCopies);
     const price = req.body.price === undefined ? 0 : req.body.price;
 
     if (
       typeof title !== "string" || !title.trim() ||
-      typeof author !== "string" || !author.trim() ||
-      !Number.isInteger(year) || year < 0 ||
-      typeof genre !== "string" || !genre.trim() ||
-      typeof description !== "string" || !description.trim() ||
-      typeof isbn !== "string" || !isbn.trim() ||
-      !Number.isInteger(copies) || copies < 1 ||
-      typeof price !== "number" || !Number.isFinite(price) || price < 0
+      title.trim().length > 200 ||
+      typeof author !== "string" || !author.trim() || author.trim().length > 160 ||
+      !Number.isInteger(publishYear) || publishYear < 0 || publishYear > 2100 ||
+      typeof genre !== "string" || !genre.trim() || genre.trim().length > 80 ||
+      typeof description !== "string" || !description.trim() || description.trim().length > 2000 ||
+      typeof isbn !== "string" || !isbn.trim() || isbn.trim().length > 20 ||
+      !Number.isInteger(totalCopies) || totalCopies < 1 || totalCopies > 100000 ||
+      typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1000000000
     ) {
       throw new HttpError(400, "Перевірте заповнення всіх обов’язкових полів книги.");
     }
 
-    if (coverUrl && !/^https?:\/\//i.test(coverUrl)) {
+    if (
+      coverUrl !== undefined && coverUrl !== null &&
+      (typeof coverUrl !== "string" || (coverUrl.trim() && !/^https?:\/\//i.test(coverUrl.trim())))
+    ) {
       throw new HttpError(400, "Посилання на обкладинку має починатися з http:// або https://.");
     }
 
@@ -593,14 +629,14 @@ app.post(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       title.trim(),
       author.trim(),
-      year,
+      publishYear,
       genre.trim(),
       description.trim(),
       isbn.trim(),
-      coverUrl || null,
+      typeof coverUrl === "string" && coverUrl.trim() ? coverUrl.trim() : null,
       price,
-      copies,
-      copies
+      totalCopies,
+      totalCopies
     );
     const book = await db.get("SELECT * FROM books WHERE id = ?", result.lastID);
     res.status(201).json({ book });
@@ -613,7 +649,7 @@ app.patch(
   requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
     const price = req.body.price;
-    if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1000000000) {
       throw new HttpError(400, "Ціна має бути невід’ємним числом.");
     }
 
@@ -635,7 +671,7 @@ app.patch(
   requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
     const totalCopies = req.body.totalCopies;
-    if (!Number.isInteger(totalCopies) || totalCopies < 0) {
+    if (!Number.isInteger(totalCopies) || totalCopies < 0 || totalCopies > 100000) {
       throw new HttpError(400, "Кількість примірників має бути цілим невід’ємним числом.");
     }
 
