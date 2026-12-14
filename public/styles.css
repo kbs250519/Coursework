@@ -1008,6 +1008,39 @@ h1 {
   font-weight: 700;
 }
 
+.loan-status-overdue {
+  color: #a33b2d;
+}
+
+.loan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.staff-statistics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.staff-statistics .panel-card {
+  display: grid;
+  gap: 5px;
+}
+
+.staff-statistics .panel-card strong {
+  color: var(--forest);
+  font-size: 30px;
+}
+
+.staff-statistics .panel-card span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .staff-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);

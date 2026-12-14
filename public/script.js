@@ -168,6 +168,7 @@ function updateUserInterface() {
   const userLabel = document.querySelector("#current-user");
   const readerPanel = document.querySelector("#reader-panel");
   const staffPanel = document.querySelector("#staff-panel");
+  const statisticsPanel = document.querySelector("#staff-statistics-panel");
   const guestProfile = document.querySelector("#guest-profile");
 
   loginButton.hidden = isLoggedIn;
@@ -180,6 +181,7 @@ function updateUserInterface() {
     : "";
   readerPanel.hidden = !isLoggedIn || currentUser.role !== "READER";
   staffPanel.hidden = !isStaff;
+  statisticsPanel.hidden = !isAdmin;
   guestProfile.hidden = isLoggedIn;
   document.querySelector("#profile-summary").textContent = isLoggedIn
     ? `${currentUser.fullName} · ${currentUser.email}`
@@ -196,6 +198,7 @@ function updateUserInterface() {
   }
   if (isStaff) {
     loadStaffLoans().catch((error) => showToast(error.message, true));
+    if (isAdmin) loadStaffStatistics().catch((error) => showToast(error.message, true));
     loadStaffOrders().catch((error) => showToast(error.message, true));
     loadStaffSales().catch((error) => showToast(error.message, true));
     loadCashierBooks().catch((error) => showToast(error.message, true));
@@ -813,9 +816,11 @@ async function loadReaderLoans() {
   if (loans.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = activeLoanFilter === "RESERVED"
-      ? "У вас поки немає активних бронювань."
-      : "Історія повернених книг поки порожня.";
+    empty.textContent = {
+      RESERVED: "У вас поки немає активних бронювань.",
+      BORROWED: "Зараз у вас немає книг на руках.",
+      RETURNED: "Історія книг поки порожня."
+    }[activeLoanFilter];
     list.append(empty);
     return;
   }
@@ -828,14 +833,29 @@ async function loadReaderLoans() {
     title.textContent = loan.title;
     const author = document.createElement("p");
     author.textContent = `${loan.author} · ${loan.genre}`;
-    const reservedAt = document.createElement("p");
-    reservedAt.textContent = `Дата бронювання: ${formatDate(loan.reservedAt)}`;
-    details.append(title, author, reservedAt);
+    const loanDate = document.createElement("p");
+    loanDate.textContent = loan.issuedAt
+      ? `Видано: ${formatDate(loan.issuedAt)}`
+      : `Заброньовано: ${formatDate(loan.reservedAt)}`;
+    details.append(title, author, loanDate);
+    if (loan.status === "BORROWED") {
+      const dueDate = document.createElement("p");
+      dueDate.textContent = `Повернути до: ${formatDate(loan.dueAt)}`;
+      details.append(dueDate);
+    }
     const status = document.createElement("span");
     status.className = "loan-status";
-    status.textContent = loan.status === "RESERVED"
-      ? "Очікує на видачу"
-      : `Повернено: ${formatDate(loan.returnedAt)}`;
+    if (loan.status === "RESERVED") {
+      status.textContent = "Очікує на видачу";
+    } else if (loan.status === "BORROWED") {
+      const isOverdue = loan.dueAt && new Date(loan.dueAt) < new Date();
+      status.textContent = isOverdue ? "Строк минув" : "На руках";
+      if (isOverdue) status.classList.add("loan-status-overdue");
+    } else {
+      status.textContent = loan.issuedAt
+        ? `Повернено: ${formatDate(loan.returnedAt)}`
+        : `Бронювання скасовано: ${formatDate(loan.returnedAt)}`;
+    }
     item.append(details, status);
     list.append(item);
   }
@@ -850,7 +870,7 @@ async function loadStaffLoans() {
   if (result.loans.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty-state";
-    empty.textContent = "Активних бронювань немає.";
+    empty.textContent = "Активних бронювань або видач немає.";
     list.append(empty);
     return;
   }
@@ -866,14 +886,43 @@ async function loadStaffLoans() {
     const author = document.createElement("p");
     author.textContent = loan.author;
     details.append(title, reader, author);
+    if (loan.status === "BORROWED") {
+      const dueDate = document.createElement("p");
+      dueDate.textContent = `Повернути до: ${formatDate(loan.dueAt)}`;
+      details.append(dueDate);
+    }
+    const actions = document.createElement("div");
+    actions.className = "loan-actions";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-primary";
-    button.textContent = "Прийняти повернення";
-    button.addEventListener("click", () => returnBook(loan.bookId, loan.loanId));
-    item.append(details, button);
+    button.textContent = loan.status === "RESERVED"
+      ? "Оформити видачу"
+      : "Прийняти повернення";
+    button.addEventListener("click", () => {
+      if (loan.status === "RESERVED") issueBook(loan.bookId, loan.loanId);
+      else returnBook(loan.bookId, loan.loanId);
+    });
+    actions.append(button);
+    if (loan.status === "RESERVED") {
+      const cancelButton = document.createElement("button");
+      cancelButton.type = "button";
+      cancelButton.className = "button button-quiet";
+      cancelButton.textContent = "Скасувати бронювання";
+      cancelButton.addEventListener("click", () => returnBook(loan.bookId, loan.loanId));
+      actions.append(cancelButton);
+    }
+    item.append(details, actions);
     list.append(item);
   }
+}
+
+async function loadStaffStatistics() {
+  if (!currentUser || currentUser.role !== "ADMIN") return;
+  const result = await api("/api/loans/statistics");
+  document.querySelector("#stat-total-books").textContent = String(result.statistics.totalBooks);
+  document.querySelector("#stat-books-on-loan").textContent = String(result.statistics.booksOnLoan);
+  document.querySelector("#stat-overdue-returns").textContent = String(result.statistics.overdueReturns);
 }
 
 async function loadStaffOrders() {
@@ -991,6 +1040,23 @@ async function processOrder(orderId, action) {
   }
 }
 
+async function issueBook(bookId, loanId) {
+  try {
+    const result = await api(`/api/books/${bookId}/issue`, {
+      method: "POST",
+      body: JSON.stringify({ loanId })
+    });
+    showToast(result.message);
+    await Promise.all([
+      refreshCatalogViews(),
+      loadStaffLoans(),
+      loadStaffStatistics()
+    ]);
+  } catch (error) {
+    showToast(error.message || "Не вдалося оформити видачу книги.", true);
+  }
+}
+
 async function returnBook(bookId, loanId) {
   try {
     const result = await api(`/api/books/${bookId}/return`, {
@@ -998,8 +1064,11 @@ async function returnBook(bookId, loanId) {
       body: JSON.stringify({ loanId })
     });
     showToast(result.message);
-    await refreshCatalogViews();
-    await loadStaffLoans();
+    await Promise.all([
+      refreshCatalogViews(),
+      loadStaffLoans(),
+      loadStaffStatistics()
+    ]);
   } catch (error) {
     showToast(error.message || "Не вдалося прийняти повернення.", true);
   }

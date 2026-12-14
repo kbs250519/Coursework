@@ -133,9 +133,11 @@ async function createTables() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       userId INTEGER NOT NULL,
       bookId INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('RESERVED', 'RETURNED')),
+      status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURNED')),
       reservedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       returnedAt TEXT,
+      issuedAt TEXT,
+      dueAt TEXT,
       FOREIGN KEY (userId) REFERENCES users(id),
       FOREIGN KEY (bookId) REFERENCES books(id)
     );
@@ -202,6 +204,50 @@ async function createTables() {
     CREATE INDEX IF NOT EXISTS sale_items_sale
       ON sale_items (saleId);
   `);
+
+  const loanSchema = await db.get(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'loans'"
+  );
+  const loanColumns = await db.all("PRAGMA table_info(loans)");
+  const loanColumnNames = loanColumns.map((column) => column.name);
+  if (
+    !loanSchema.sql.includes("'BORROWED'") ||
+    !loanColumnNames.includes("issuedAt") ||
+    !loanColumnNames.includes("dueAt")
+  ) {
+    await db.exec("PRAGMA foreign_keys = OFF");
+    try {
+      await db.exec("BEGIN IMMEDIATE");
+      await db.exec(`
+        CREATE TABLE loans_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          userId INTEGER NOT NULL,
+          bookId INTEGER NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURNED')),
+          reservedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          returnedAt TEXT,
+          issuedAt TEXT,
+          dueAt TEXT,
+          FOREIGN KEY (userId) REFERENCES users(id),
+          FOREIGN KEY (bookId) REFERENCES books(id)
+        );
+
+        INSERT INTO loans_new (id, userId, bookId, status, reservedAt, returnedAt)
+        SELECT id, userId, bookId, status, reservedAt, returnedAt
+        FROM loans;
+
+        DROP TABLE loans;
+        ALTER TABLE loans_new RENAME TO loans;
+      `);
+      await db.exec("COMMIT");
+    } catch (error) {
+      await db.exec("ROLLBACK");
+      throw error;
+    } finally {
+      await db.exec("PRAGMA foreign_keys = ON");
+    }
+  }
+  await db.exec("CREATE INDEX IF NOT EXISTS loans_status_due ON loans (status, dueAt)");
 
   const userSchema = await db.get(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
@@ -886,10 +932,64 @@ app.post(
 );
 
 app.post(
+  "/api/books/:id/issue",
+  authenticate,
+  requireRole("ADMIN", "CASHIER"),
+  asyncRoute(async (req, res) => {
+    if (!Number.isInteger(req.body.loanId) || req.body.loanId < 1) {
+      throw new HttpError(400, "Вкажіть коректне бронювання для видачі.");
+    }
+    let transactionStarted = false;
+
+    try {
+      await db.exec("BEGIN IMMEDIATE TRANSACTION");
+      transactionStarted = true;
+
+      const loan = await db.get(
+        `SELECT id FROM loans
+         WHERE id = ? AND bookId = ? AND status = 'RESERVED'`,
+        req.body.loanId,
+        req.params.id
+      );
+      if (!loan) throw new HttpError(404, "Активне бронювання цієї книги не знайдено.");
+
+      const result = await db.run(
+        `UPDATE loans
+         SET status = 'BORROWED',
+             issuedAt = CURRENT_TIMESTAMP,
+             dueAt = datetime('now', '+14 days')
+         WHERE id = ? AND status = 'RESERVED'`,
+        loan.id
+      );
+      if (result.changes !== 1) {
+        throw new HttpError(409, "Бронювання вже було оброблено.");
+      }
+
+      const issuedLoan = await db.get(
+        "SELECT issuedAt, dueAt FROM loans WHERE id = ?",
+        loan.id
+      );
+      await db.exec("COMMIT");
+      transactionStarted = false;
+      res.json({
+        message: "Книгу видано. Поверніть її протягом 14 днів.",
+        loan: issuedLoan
+      });
+    } catch (error) {
+      if (transactionStarted) await db.exec("ROLLBACK");
+      throw error;
+    }
+  })
+);
+
+app.post(
   "/api/books/:id/return",
   authenticate,
   requireRole("ADMIN", "CASHIER"),
   asyncRoute(async (req, res) => {
+    if (req.body.loanId !== undefined && (!Number.isInteger(req.body.loanId) || req.body.loanId < 1)) {
+      throw new HttpError(400, "Вкажіть коректне бронювання або видачу для повернення.");
+    }
     let transactionStarted = false;
 
     try {
@@ -898,15 +998,15 @@ app.post(
 
       const loan = req.body.loanId
         ? await db.get(
-            "SELECT * FROM loans WHERE id = ? AND bookId = ? AND status = 'RESERVED'",
+            "SELECT * FROM loans WHERE id = ? AND bookId = ? AND status IN ('RESERVED', 'BORROWED')",
             req.body.loanId,
             req.params.id
           )
         : await db.get(
-            "SELECT * FROM loans WHERE bookId = ? AND status = 'RESERVED' ORDER BY reservedAt LIMIT 1",
+            "SELECT * FROM loans WHERE bookId = ? AND status IN ('RESERVED', 'BORROWED') ORDER BY reservedAt LIMIT 1",
             req.params.id
           );
-      if (!loan) throw new HttpError(404, "Активне бронювання цієї книги не знайдено.");
+      if (!loan) throw new HttpError(404, "Активну видачу або бронювання цієї книги не знайдено.");
 
       await db.run(
         "UPDATE loans SET status = 'RETURNED', returnedAt = CURRENT_TIMESTAMP WHERE id = ?",
@@ -919,7 +1019,9 @@ app.post(
 
       await db.exec("COMMIT");
       transactionStarted = false;
-      res.json({ message: "Повернення книги прийнято." });
+      res.json({
+        message: loan.status === "RESERVED" ? "Бронювання скасовано." : "Повернення книги прийнято."
+      });
     } catch (error) {
       if (transactionStarted) await db.exec("ROLLBACK");
       throw error;
@@ -937,7 +1039,8 @@ app.get(
     }
 
     const loans = await db.all(
-      `SELECT loans.id AS loanId, loans.status, loans.reservedAt, loans.returnedAt,
+      `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
+              loans.issuedAt, loans.dueAt, loans.returnedAt,
               books.id AS bookId, books.title, books.author, books.genre,
               books.coverUrl, books.isbn
        FROM loans
@@ -971,16 +1074,34 @@ app.get(
   requireRole("ADMIN", "CASHIER"),
   asyncRoute(async (_req, res) => {
     const loans = await db.all(
-      `SELECT loans.id AS loanId, loans.reservedAt,
+      `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
+              loans.issuedAt, loans.dueAt,
               users.fullName, users.email,
               books.id AS bookId, books.title, books.author, books.isbn
        FROM loans
        JOIN users ON users.id = loans.userId
        JOIN books ON books.id = loans.bookId
-       WHERE loans.status = 'RESERVED'
+       WHERE loans.status IN ('RESERVED', 'BORROWED')
        ORDER BY loans.reservedAt`
     );
     res.json({ loans });
+  })
+);
+
+app.get(
+  "/api/loans/statistics",
+  authenticate,
+  requireRole("ADMIN"),
+  asyncRoute(async (_req, res) => {
+    const statistics = await db.get(
+      `SELECT
+         COALESCE(SUM(CASE WHEN isActive = 1 THEN totalCopies ELSE 0 END), 0) AS totalBooks,
+         (SELECT COUNT(*) FROM loans WHERE status = 'BORROWED') AS booksOnLoan,
+         (SELECT COUNT(*) FROM loans
+          WHERE status = 'BORROWED' AND dueAt < datetime('now')) AS overdueReturns
+       FROM books`
+    );
+    res.json({ statistics });
   })
 );
 

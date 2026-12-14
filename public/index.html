@@ -213,7 +213,8 @@
           <div id="loans-panel" class="profile-pane" role="tabpanel" aria-labelledby="loans-tab" hidden>
             <div class="tabs loan-tabs" role="tablist" aria-label="Бронювання та історія читання">
               <button class="tab-button is-active" type="button" role="tab" aria-selected="true" data-loan-filter="RESERVED">Активні бронювання</button>
-              <button class="tab-button" type="button" role="tab" aria-selected="false" data-loan-filter="RETURNED">Історія читання</button>
+              <button class="tab-button" type="button" role="tab" aria-selected="false" data-loan-filter="BORROWED">На руках</button>
+              <button class="tab-button" type="button" role="tab" aria-selected="false" data-loan-filter="RETURNED">Історія</button>
             </div>
             <div id="reader-loans" class="loan-list"></div>
           </div>
@@ -226,10 +227,27 @@
             <h2 id="staff-title">Панель працівника</h2>
           </div>
         </div>
+        <section id="staff-statistics-panel" class="staff-statistics" aria-label="Статистика бібліотеки" hidden>
+          <article class="panel-card">
+            <p class="eyebrow">Фонд</p>
+            <strong id="stat-total-books">—</strong>
+            <span>примірників у фонді</span>
+          </article>
+          <article class="panel-card">
+            <p class="eyebrow">Видача</p>
+            <strong id="stat-books-on-loan">—</strong>
+            <span>книг на руках</span>
+          </article>
+          <article class="panel-card">
+            <p class="eyebrow">Строк повернення</p>
+            <strong id="stat-overdue-returns">—</strong>
+            <span>прострочених повернень</span>
+          </article>
+        </section>
         <div class="staff-grid">
           <div class="panel-card">
-            <h3>Активні бронювання</h3>
-            <p class="muted-text">Після повернення примірник знову стане доступним у каталозі.</p>
+            <h3>Бронювання та видачі</h3>
+            <p class="muted-text">Видайте заброньовану книгу або прийміть її повернення.</p>
             <div id="staff-loans" class="loan-list"></div>
           </div>
           <div class="panel-card">
