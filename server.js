@@ -17,6 +17,7 @@ const siteUrl = `http://localhost:${PORT}`;
 const databasePath = process.env.DATABASE_PATH || path.join(__dirname, "library.db");
 const scryptAsync = promisify(scrypt);
 const MAX_PREVIEW_TEXT_LENGTH = 6000;
+const LOAN_FINE_PER_DAY = 10;
 const BOOK_PREVIEW_SAMPLES = {
   "9789660387653": "Увечері над містом повільно згасало світло. На площі зупинився мандрівник і прислухався до голосів, що долинали з вулиць: у кожному з них жила своя надія на вільне завтра. Він розгорнув записник і занотував: пам’ять народу починається з людей, які не бояться говорити правду.",
   "9789660398765": "Ліс прокинувся раніше за село. Краплі роси збиралися на листі, а вузька стежка вела до галявини, де ніхто не наважувався затримуватися після сутінків. Марта прийшла туди по воду й почула мелодію, якої не вмів грати жоден музикант у їхньому краї.",
@@ -108,6 +109,20 @@ function requireRole(...roles) {
     }
     next();
   };
+}
+
+function loanFineFields(alias = "loans") {
+  const endDate = `CASE WHEN ${alias}.status = 'RETURNED'
+    THEN ${alias}.returnedAt ELSE CURRENT_TIMESTAMP END`;
+  const overdueDays = `CASE
+    WHEN ${alias}.status IN ('BORROWED', 'RETURN_REQUESTED', 'RETURNED')
+      AND ${alias}.dueAt IS NOT NULL
+      AND datetime(${endDate}) > datetime(${alias}.dueAt)
+    THEN MAX(1, CAST(julianday(date(${endDate})) - julianday(date(${alias}.dueAt)) AS INTEGER))
+    ELSE 0
+  END`;
+
+  return `${overdueDays} AS overdueDays, (${overdueDays}) * ${LOAN_FINE_PER_DAY} AS fineAmount`;
 }
 
 async function createTables() {
@@ -1150,7 +1165,7 @@ app.post(
     if (!loan.dueAt || loan.extensionCount > 0) {
       throw new HttpError(409, "Строк цієї видачі вже не можна продовжити.");
     }
-    const overdue = await db.get("SELECT date(?) < date('now') AS isOverdue", loan.dueAt);
+    const overdue = await db.get("SELECT datetime(?) < datetime('now') AS isOverdue", loan.dueAt);
     if (overdue.isOverdue) {
       throw new HttpError(409, "Прострочену книгу не можна продовжити. Поверніть її бібліотекарю.");
     }
@@ -1159,7 +1174,7 @@ app.post(
       `UPDATE loans
        SET dueAt = datetime(dueAt, '+14 days'), extensionCount = extensionCount + 1
        WHERE id = ? AND userId = ? AND status = 'BORROWED'
-         AND extensionCount = 0 AND date(dueAt) >= date('now')`,
+         AND extensionCount = 0 AND datetime(dueAt) >= datetime('now')`,
       loanId,
       req.user.id
     );
@@ -1185,6 +1200,7 @@ app.get(
       `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
               loans.issuedAt, loans.dueAt, loans.returnedAt,
               loans.returnRequestedAt, loans.extensionCount,
+              ${loanFineFields()},
               books.id AS bookId, books.title, books.author, books.genre,
               books.coverUrl, books.isbn
        FROM loans
@@ -1220,6 +1236,7 @@ app.get(
     const loans = await db.all(
       `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
               loans.issuedAt, loans.dueAt, loans.returnRequestedAt,
+              ${loanFineFields()},
               users.fullName, users.email,
               books.id AS bookId, books.title, books.author, books.isbn
        FROM loans

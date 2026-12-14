@@ -252,6 +252,14 @@ function formatPrice(value, settings = currencySettings) {
       }).format(price * settings.exchangeRate);
 }
 
+function formatFine(value) {
+  return new Intl.NumberFormat("uk-UA", {
+    style: "currency",
+    currency: "UAH",
+    maximumFractionDigits: 0
+  }).format(Number(value) || 0);
+}
+
 function addToCart(bookId) {
   const item = cart.find((entry) => entry.bookId === bookId);
   if (item && item.quantity >= 99) {
@@ -913,6 +921,8 @@ async function loadReaderLoans() {
   for (const loan of loans) {
     const item = document.createElement("article");
     item.className = "loan-item";
+    const overdueDays = Number(loan.overdueDays) || 0;
+    item.classList.toggle("loan-item-overdue", overdueDays > 0);
     const details = document.createElement("div");
     const title = document.createElement("h3");
     title.textContent = loan.title;
@@ -938,15 +948,26 @@ async function loadReaderLoans() {
     if (loan.status === "RESERVED") {
       status.textContent = "Очікує на видачу";
     } else if (loan.status === "BORROWED") {
-      const isOverdue = loan.dueAt && new Date(loan.dueAt) < new Date();
-      status.textContent = isOverdue ? "Строк минув" : "На руках";
-      if (isOverdue) status.classList.add("loan-status-overdue");
+      status.textContent = overdueDays > 0
+        ? `Прострочено на ${overdueDays} дн.`
+        : "На руках";
     } else if (loan.status === "RETURN_REQUESTED") {
-      status.textContent = "Очікує підтвердження бібліотекаря";
+      status.textContent = overdueDays > 0
+        ? `Очікує підтвердження · прострочено на ${overdueDays} дн.`
+        : "Очікує підтвердження бібліотекаря";
     } else {
-      status.textContent = loan.issuedAt
-        ? `Повернено: ${formatDate(loan.returnedAt)}`
-        : `Бронювання скасовано: ${formatDate(loan.returnedAt)}`;
+      status.textContent = overdueDays > 0
+        ? `Повернено із простроченням на ${overdueDays} дн.`
+        : loan.issuedAt
+          ? `Повернено: ${formatDate(loan.returnedAt)}`
+          : `Бронювання скасовано: ${formatDate(loan.returnedAt)}`;
+    }
+    if (overdueDays > 0) status.classList.add("loan-status-overdue");
+    if (Number(loan.fineAmount) > 0) {
+      const fine = document.createElement("p");
+      fine.className = "loan-fine";
+      fine.textContent = `Нарахована пеня: ${formatFine(loan.fineAmount)} · 10 грн/день`;
+      details.append(fine);
     }
     item.append(details, status);
     if (loan.status === "BORROWED") {
@@ -959,7 +980,7 @@ async function loadReaderLoans() {
         ? "Строк уже продовжено"
         : "Продовжити на 14 днів";
       extendButton.disabled = loan.extensionCount > 0 ||
-        (loan.dueAt && new Date(loan.dueAt) < new Date());
+        overdueDays > 0;
       extendButton.addEventListener("click", () => extendReaderLoan(loan.loanId));
       const returnButton = document.createElement("button");
       returnButton.className = "button button-primary";
@@ -1010,6 +1031,8 @@ async function loadStaffLoans() {
   for (const loan of result.loans) {
     const item = document.createElement("article");
     item.className = "loan-item";
+    const overdueDays = Number(loan.overdueDays) || 0;
+    item.classList.toggle("loan-item-overdue", overdueDays > 0);
     const details = document.createElement("div");
     const title = document.createElement("h3");
     title.textContent = loan.title;
@@ -1022,6 +1045,12 @@ async function loadStaffLoans() {
       const dueDate = document.createElement("p");
       dueDate.textContent = `Повернути до: ${formatDate(loan.dueAt)}`;
       details.append(dueDate);
+    }
+    if (overdueDays > 0) {
+      const overdue = document.createElement("p");
+      overdue.className = "loan-overdue-label";
+      overdue.textContent = `Прострочено на ${overdueDays} дн. · пеня ${formatFine(loan.fineAmount)}`;
+      details.append(overdue);
     }
     const actions = document.createElement("div");
     actions.className = "loan-actions";

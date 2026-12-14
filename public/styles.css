@@ -1012,6 +1012,17 @@ h1 {
   color: #a33b2d;
 }
 
+.loan-item-overdue {
+  border-color: rgba(163, 59, 45, 0.24);
+  background: #fff8f6;
+}
+
+.loan-fine,
+.loan-overdue-label {
+  color: #a33b2d !important;
+  font-weight: 650;
+}
+
 .loan-actions {
   display: flex;
   flex-wrap: wrap;
