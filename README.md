@@ -64,6 +64,7 @@ node server.js
 - `POST /api/staff` — створення профілю адміністратора або касира адміністратором.
 - `GET /api/settings`, `PATCH /api/settings` — перегляд валюти та її зміна адміністратором.
 - `GET /api/books?search=...&genre=...&availability=available|unavailable` — каталог із пошуком та фільтрами.
+- `GET /api/books/:id/preview` — назва, автор і демонстраційний фрагмент (до 6 000 символів).
 - `POST /api/books` — додавання книги адміністратором.
 - `DELETE /api/books/:id` — вилучення книги з каталогу адміністратором зі збереженням історії.
 - `PATCH /api/books/:id/price` — зміна ціни адміністратором.

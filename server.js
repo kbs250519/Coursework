@@ -16,6 +16,17 @@ const PORT = Number(process.env.PORT) || 3000;
 const siteUrl = `http://localhost:${PORT}`;
 const databasePath = process.env.DATABASE_PATH || path.join(__dirname, "library.db");
 const scryptAsync = promisify(scrypt);
+const MAX_PREVIEW_TEXT_LENGTH = 6000;
+const BOOK_PREVIEW_SAMPLES = {
+  "9789660387653": "Увечері над містом повільно згасало світло. На площі зупинився мандрівник і прислухався до голосів, що долинали з вулиць: у кожному з них жила своя надія на вільне завтра. Він розгорнув записник і занотував: пам’ять народу починається з людей, які не бояться говорити правду.",
+  "9789660398765": "Ліс прокинувся раніше за село. Краплі роси збиралися на листі, а вузька стежка вела до галявини, де ніхто не наважувався затримуватися після сутінків. Марта прийшла туди по воду й почула мелодію, якої не вмів грати жоден музикант у їхньому краї.",
+  "9789660398766": "Ранковий туман укрив долину, коли старійшина скликав громаду. Люди прийшли з різних дворів, але сіли півколом, як одна родина. За гірським перевалом уже здіймався пил, і кожен розумів: рішення, ухвалене цього дня, визначить не лише їхній урожай, а й долю дітей.",
+  "9789660398767": "Стежка між смереками була майже непомітна, та Іван знав її з дитинства. Він зупинився біля потоку, де вода несла відбитки хмар, і раптом почув знайомий сміх. У горах пам’ять не зникає: вона повертається шумом вітру, запахом трав і голосами тих, кого бракує.",
+  "9780451524935": "У коридорі годинник поспішав на кілька хвилин. Ніхто, крім Назара, цього не помічав, бо всі звикли звіряти час із табло над входом. Він записав різницю на клаптику паперу й заховав його в кишеню. Маленька помилка здавалася дрібницею, аж поки хтось не запитав, звідки він про неї знає.",
+  "9780451526342": "Після зборів тварини повернулися до комори й виявили, що список запасів переписано. Кожен пам’ятав інші цифри, але ніхто не хотів сперечатися вголос. Сова запропонувала повісити таблицю на воротах, щоб усі могли перевіряти зміни. Наступного ранку таблиця зникла.",
+  "9780141439518": "У невеликому містечку кожна новина встигала обійти кілька віталень ще до обіду. Коли до маєтку приїхали нові сусіди, за чаєм обговорювали вже не їхні валізи, а те, кому вони першими усміхнулися. Елеонора слухала мовчки й вирішила скласти власне враження, перш ніж повірити чужим словам.",
+  "9780156012195": "На краю міста стояла стара обсерваторія, куди щоп’ятниці приходив хлопчик із кишеньковим ліхтариком. Він не шукав нових зірок — йому вистачало тих, що вже світили. Одного вечора на сходах він знайшов лист без адреси й зрозумів, що іноді найважливіша подорож починається з уважного читання."
+};
 // Токени се зберігають у пам’яті до перезапуску сервера.
 const sessions = new Map();
 
@@ -120,6 +131,7 @@ async function createTables() {
       publishYear INTEGER NOT NULL,
       genre TEXT NOT NULL,
       description TEXT NOT NULL,
+      previewText TEXT NOT NULL DEFAULT '',
       isbn TEXT NOT NULL UNIQUE,
       coverUrl TEXT,
       price REAL NOT NULL DEFAULT 0 CHECK (price >= 0),
@@ -295,6 +307,11 @@ async function createTables() {
       "ALTER TABLE books ADD COLUMN isActive INTEGER NOT NULL DEFAULT 1 CHECK (isActive IN (0, 1))"
     );
   }
+  if (!bookColumns.some((column) => column.name === "previewText")) {
+    await db.exec(
+      "ALTER TABLE books ADD COLUMN previewText TEXT NOT NULL DEFAULT ''"
+    );
+  }
 
   const orderColumns = await db.all("PRAGMA table_info(orders)");
   if (!orderColumns.some((column) => column.name === "currencyCode")) {
@@ -423,19 +440,30 @@ async function addSeedData() {
     for (const book of books) {
       await db.run(
         `INSERT INTO books
-          (title, author, publishYear, genre, description, isbn, coverUrl, price, totalCopies, availableCopies)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (title, author, publishYear, genre, description, previewText, isbn, coverUrl, price, totalCopies, availableCopies)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         book.title,
         book.author,
         book.year,
         book.genre,
         book.description,
+        BOOK_PREVIEW_SAMPLES[book.isbn],
         book.isbn,
         null,
         book.price,
         3,
         3
       );
+    }
+  }
+
+  const booksWithoutPreview = await db.all(
+    "SELECT id, isbn FROM books WHERE previewText IS NULL OR TRIM(previewText) = ''"
+  );
+  for (const book of booksWithoutPreview) {
+    const previewText = BOOK_PREVIEW_SAMPLES[book.isbn];
+    if (previewText) {
+      await db.run("UPDATE books SET previewText = ? WHERE id = ?", previewText, book.id);
     }
   }
 }
@@ -633,19 +661,56 @@ app.get("/api/books", asyncRoute(async (req, res) => {
   // Значення пошуку передаються окремо від SQL-команди.
   const books = await db.all(
     `SELECT id, title, author, publishYear, genre, description, isbn,
-            coverUrl, price, totalCopies, availableCopies
+            coverUrl, price, totalCopies, availableCopies,
+            CASE WHEN TRIM(previewText) <> '' THEN 1 ELSE 0 END AS hasPreview
      FROM books ${where} ORDER BY title COLLATE NOCASE`,
     ...parameters
   );
   res.json({ books });
 }));
 
+app.get(
+  "/api/books/:id/preview",
+  asyncRoute(async (req, res) => {
+    const bookId = Number(req.params.id);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер книги.");
+    }
+
+    const book = await db.get(
+      "SELECT title, author, previewText FROM books WHERE id = ? AND isActive = 1",
+      bookId
+    );
+    if (!book) throw new HttpError(404, "Книгу не знайдено.");
+    const previewText = typeof book.previewText === "string" ? book.previewText : "";
+    if (!previewText.trim()) {
+      throw new HttpError(404, "Для цієї книги ознайомчий фрагмент поки недоступний.");
+    }
+
+    res.json({
+      title: book.title,
+      author: book.author,
+      previewText: previewText.slice(0, MAX_PREVIEW_TEXT_LENGTH)
+    });
+  })
+);
+
 app.post(
   "/api/books",
   authenticate,
   requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
-    const { title, author, publishYear, genre, description, isbn, coverUrl, totalCopies } = req.body;
+    const {
+      title,
+      author,
+      publishYear,
+      genre,
+      description,
+      isbn,
+      coverUrl,
+      totalCopies,
+      previewText = ""
+    } = req.body;
     const price = req.body.price === undefined ? 0 : req.body.price;
 
     if (
@@ -657,7 +722,8 @@ app.post(
       typeof description !== "string" || !description.trim() || description.trim().length > 2000 ||
       typeof isbn !== "string" || !isbn.trim() || isbn.trim().length > 20 ||
       !Number.isInteger(totalCopies) || totalCopies < 1 || totalCopies > 100000 ||
-      typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1000000000
+      typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 1000000000 ||
+      typeof previewText !== "string" || previewText.length > MAX_PREVIEW_TEXT_LENGTH
     ) {
       throw new HttpError(400, "Перевірте заповнення всіх обов’язкових полів книги.");
     }
@@ -671,13 +737,14 @@ app.post(
 
     const result = await db.run(
       `INSERT INTO books
-        (title, author, publishYear, genre, description, isbn, coverUrl, price, totalCopies, availableCopies)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (title, author, publishYear, genre, description, previewText, isbn, coverUrl, price, totalCopies, availableCopies)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       title.trim(),
       author.trim(),
       publishYear,
       genre.trim(),
       description.trim(),
+      previewText.trim(),
       isbn.trim(),
       typeof coverUrl === "string" && coverUrl.trim() ? coverUrl.trim() : null,
       price,
