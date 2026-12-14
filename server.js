@@ -393,24 +393,35 @@ async function createTables() {
 }
 
 async function addSeedData() {
-  const userCount = await db.get("SELECT COUNT(*) AS count FROM users");
-  if (userCount.count === 0) {
-    const adminPassword = await hashPassword("Admin123!");
-    const readerPassword = await hashPassword("Reader123!");
+  const demoAccounts = [
+    {
+      fullName: "Адміністратор бібліотеки",
+      email: "admin@library.local",
+      password: "Admin123!",
+      role: "ADMIN"
+    },
+    {
+      fullName: "Марія Коваленко",
+      email: "reader@library.local",
+      password: "Reader123!",
+      role: "READER"
+    }
+  ];
 
-    await db.run(
-      "INSERT INTO users (fullName, email, passwordHash, role) VALUES (?, ?, ?, ?)",
-      "Адміністратор бібліотеки",
-      "admin@library.local",
-      adminPassword,
-      "ADMIN"
+  for (const account of demoAccounts) {
+    const existingUser = await db.get(
+      "SELECT id FROM users WHERE lower(email) = ?",
+      account.email
     );
+    if (existingUser) continue;
+
+    const passwordHash = await hashPassword(account.password);
     await db.run(
       "INSERT INTO users (fullName, email, passwordHash, role) VALUES (?, ?, ?, ?)",
-      "Марія Коваленко",
-      "reader@library.local",
-      readerPassword,
-      "READER"
+      account.fullName,
+      account.email,
+      passwordHash,
+      account.role
     );
   }
 
@@ -1759,7 +1770,7 @@ async function startServer() {
 
   app.listen(PORT, () => {
     console.log(`Сервер запущено: ${siteUrl}`);
-    console.log("Демо-профілі нової бази: admin@library.local / Admin123!, reader@library.local / Reader123!");
+    console.log("Демо-профілі для перевірки: admin@library.local / Admin123!, reader@library.local / Reader123!");
     openBrowser();
   });
 }
