@@ -178,6 +178,8 @@ function updateUserInterface() {
   const staffPanel = document.querySelector("#staff-panel");
   const statisticsPanel = document.querySelector("#staff-statistics-panel");
   const guestProfile = document.querySelector("#guest-profile");
+  const readerCardButton = document.querySelector("#reader-card-button");
+  const reportButton = document.querySelector("#download-loans-report");
 
   loginButton.hidden = isLoggedIn;
   registerButton.hidden = isLoggedIn;
@@ -201,6 +203,8 @@ function updateUserInterface() {
   document.querySelector("#add-book-form").hidden = !isAdmin;
   document.querySelector("#create-staff-form").hidden = !isAdmin;
   document.querySelector("#currency-settings-form").hidden = !isAdmin;
+  readerCardButton.hidden = !isLoggedIn || currentUser.role !== "READER";
+  reportButton.hidden = !isAdmin;
 
   if (isLoggedIn && currentUser.role === "READER") {
     loadReaderLoans().catch((error) => showToast(error.message, true));
@@ -1257,6 +1261,57 @@ async function loadStaffStatistics() {
   document.querySelector("#stat-overdue-returns").textContent = String(result.statistics.overdueReturns);
 }
 
+async function downloadLoansReport() {
+  const response = await fetch("/api/reports/loans.csv", {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    const result = await response.json();
+    throw new ApiError(result.message || "Не вдалося завантажити звіт.", response.status);
+  }
+
+  const reportUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = reportUrl;
+  link.download = "library-loans-report.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(reportUrl), 1000);
+  showToast("CSV-звіт завантажено.");
+}
+
+function openReaderCard() {
+  if (!currentUser || currentUser.role !== "READER") return;
+  const dialog = document.querySelector("#reader-card-dialog");
+  const qrContainer = document.querySelector("#reader-card-qr");
+  const qrError = document.querySelector("#reader-card-qr-error");
+  document.querySelector("#reader-card-name").textContent = currentUser.fullName;
+  document.querySelector("#reader-card-email").textContent = currentUser.email;
+  document.querySelector("#reader-card-id").textContent = String(currentUser.id);
+  qrContainer.replaceChildren();
+  qrError.hidden = true;
+  dialog.showModal();
+
+  if (typeof window.QRCode !== "function") {
+    qrError.textContent = "QR-код не завантажився. Перевірте підключення до мережі та відкрийте квиток ще раз.";
+    qrError.hidden = false;
+    return;
+  }
+
+  try {
+    new window.QRCode(qrContainer, {
+      text: `library-reader:${currentUser.id}`,
+      width: 192,
+      height: 192,
+      correctLevel: window.QRCode.CorrectLevel.M
+    });
+  } catch (error) {
+    qrError.textContent = `Не вдалося створити QR-код: ${error.message}`;
+    qrError.hidden = false;
+  }
+}
+
 async function loadStaffOrders() {
   if (!currentUser || !["ADMIN", "CASHIER"].includes(currentUser.role)) return;
   const result = await api("/api/orders");
@@ -1437,6 +1492,24 @@ document.querySelector("#logout-button").addEventListener("click", () => {
   refreshCatalogViews();
 });
 document.querySelector("#profile-login-button").addEventListener("click", () => openAuthDialog("login"));
+document.querySelector("#reader-card-button").addEventListener("click", openReaderCard);
+document.querySelector("#close-reader-card").addEventListener("click", () => {
+  document.querySelector("#reader-card-dialog").close();
+});
+document.querySelector("#reader-card-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.querySelector("#download-loans-report").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await downloadLoansReport();
+  } catch (error) {
+    showToast(error.message || "Не вдалося завантажити CSV-звіт.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => setActiveView(button.dataset.view));
 });

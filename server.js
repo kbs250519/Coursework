@@ -1412,6 +1412,53 @@ app.get(
 );
 
 app.get(
+  "/api/reports/loans.csv",
+  authenticate,
+  requireRole("ADMIN"),
+  asyncRoute(async (_req, res) => {
+    const loans = await db.all(
+      `SELECT books.title, books.author, users.fullName, users.email,
+              loans.status, loans.issuedAt, loans.dueAt, loans.returnedAt,
+              ${loanFineFields()}
+       FROM loans
+       JOIN users ON users.id = loans.userId
+       JOIN books ON books.id = loans.bookId
+       WHERE loans.issuedAt IS NOT NULL
+       ORDER BY loans.issuedAt DESC, loans.id DESC`
+    );
+    const columns = [
+      ["Книга", "title"],
+      ["Автор", "author"],
+      ["Читач", "fullName"],
+      ["Електронна пошта", "email"],
+      ["Статус", "status"],
+      ["Дата видачі", "issuedAt"],
+      ["Строк повернення", "dueAt"],
+      ["Дата повернення", "returnedAt"],
+      ["Днів прострочення", "overdueDays"],
+      ["Пеня (грн)", "fineAmount"]
+    ];
+    const csvCell = (value) => {
+      const text = String(value ?? "");
+      const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replaceAll('"', '""')}"`;
+    };
+    const rows = [
+      columns.map(([label]) => csvCell(label)).join(","),
+      ...loans.map((loan) => columns.map(([, key]) => csvCell(loan[key])).join(","))
+    ];
+    res
+      .status(200)
+      .set({
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="library-loans-report.csv"',
+        "Cache-Control": "no-store"
+      })
+      .send(`\uFEFF${rows.join("\r\n")}`);
+  })
+);
+
+app.get(
   "/api/loans/statistics",
   authenticate,
   requireRole("ADMIN"),

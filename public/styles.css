@@ -1595,6 +1595,57 @@ h1 {
   backdrop-filter: blur(3px);
 }
 
+.reader-card-dialog {
+  width: min(440px, calc(100vw - 28px));
+  padding: 26px;
+  border: 0;
+  border-radius: 22px;
+  box-shadow: 0 24px 80px rgba(18, 38, 27, 0.25);
+}
+
+.reader-card-dialog::backdrop {
+  background: rgba(18, 38, 27, 0.52);
+  backdrop-filter: blur(3px);
+}
+
+.reader-card {
+  margin-top: 20px;
+  text-align: center;
+}
+
+.reader-card-name {
+  margin-bottom: 5px;
+  color: var(--forest);
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.reader-card-email,
+.reader-card-id {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+#reader-card-qr {
+  display: grid;
+  min-height: 210px;
+  place-items: center;
+  margin-top: 16px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+}
+
+#reader-card-qr img,
+#reader-card-qr canvas {
+  max-width: 100%;
+}
+
+.report-download {
+  margin: 18px 0;
+}
+
 .dialog-heading {
   display: flex;
   align-items: start;
