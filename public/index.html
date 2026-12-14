@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7f4">
+    <meta name="description" content="Купуйте книги, оформлюйте бронювання та керуйте читацьким профілем.">
+    <title>Читальня — книжковий магазин і бібліотека</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Читальня — на головну">
+        <span class="brand-mark" aria-hidden="true">Ч</span>
+        <span>Читальня</span>
+      </a>
+      <nav class="primary-nav" aria-label="Розділи сайту">
+        <button class="nav-tab is-active" type="button" data-view="catalog-view" aria-current="page">Каталог</button>
+        <button class="nav-tab" type="button" data-view="new-arrivals-view">Новинки</button>
+        <button class="nav-tab" type="button" data-view="cart-view">
+          Кошик <span id="cart-count" class="cart-count">0</span>
+        </button>
+        <button class="nav-tab" type="button" data-view="about-view">Про нас</button>
+        <button class="nav-tab" type="button" data-view="support-view">Підтримка</button>
+        <button class="nav-tab" type="button" data-view="profile-view">Мій профіль</button>
+      </nav>
+      <nav class="header-actions" aria-label="Головна навігація">
+        <span id="current-user" class="current-user" hidden></span>
+        <button id="login-button" class="button button-quiet" type="button">Увійти</button>
+        <button id="register-button" class="button button-primary" type="button">Реєстрація</button>
+        <button id="logout-button" class="button button-quiet" type="button" hidden>Вийти</button>
+      </nav>
+    </header>
+
+    <main>
+      <div id="catalog-view" class="page-view">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Бібліотека університету</p>
+          <h1>Знайдіть історію,<br>яка стане вашою.</h1>
+          <p class="hero-description">
+            Обирайте книги для покупки, бронюйте примірники та відкривайте нових авторів.
+          </p>
+          <form id="search-form" class="search-bar">
+            <label class="visually-hidden" for="search-input">Пошук за назвою, автором або ISBN</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="search-input" type="search" placeholder="Назва книги, автор або ISBN">
+            <button type="submit">Знайти</button>
+          </form>
+          <button class="hero-cart-link" type="button" data-view="cart-view">
+            <span class="hero-cart-icon" aria-hidden="true">↗</span>
+            <span>
+              <strong>Перейти до кошика</strong>
+              <small>Книг у кошику: <span id="hero-cart-count">0</span></small>
+            </span>
+          </button>
+        </div>
+        <div class="hero-decoration" aria-hidden="true">
+          <div class="book-stack book-stack-one"></div>
+          <div class="book-stack book-stack-two"></div>
+          <div class="book-stack book-stack-three"></div>
+          <span class="decoration-leaf">✳</span>
+        </div>
+      </section>
+
+      <section class="catalog-section" aria-labelledby="catalog-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Знайдіть наступну улюблену книгу</p>
+            <h2 id="catalog-title">Каталог книг</h2>
+          </div>
+          <p id="book-count" class="muted-text" aria-live="polite"></p>
+        </div>
+
+        <div class="filters">
+          <label for="genre-filter">Жанр</label>
+          <select id="genre-filter">
+            <option value="">Усі жанри</option>
+          </select>
+          <label class="checkbox-label" for="available-filter">
+            <input id="available-filter" type="checkbox">
+            Лише в наявності
+          </label>
+        </div>
+
+        <div id="notice" class="notice" role="status" hidden></div>
+        <div id="book-grid" class="book-grid" aria-live="polite"></div>
+      </section>
+      </div>
+
+      <section id="new-arrivals-view" class="page-view editorial-page" aria-labelledby="new-arrivals-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Свіжі відкриття</p>
+            <h2 id="new-arrivals-title">Новинки каталогу</h2>
+          </div>
+          <p id="new-arrivals-count" class="muted-text" aria-live="polite"></p>
+        </div>
+        <p class="page-intro">Добірка видань із найновішими роками публікації — оберіть наступну книгу для читання чи покупки.</p>
+        <div id="new-arrivals-notice" class="notice" role="status" hidden></div>
+        <div id="new-arrivals-grid" class="book-grid" aria-live="polite"></div>
+      </section>
+
+      <section id="about-view" class="page-view editorial-page" aria-labelledby="about-title" hidden>
+        <div class="editorial-hero about-hero">
+          <p class="eyebrow">Книги поруч</p>
+          <h2 id="about-title">Про «Читальню»</h2>
+          <p>Простір, де зручно знаходити книги, оформлювати покупки й бронювати примірники бібліотеки.</p>
+          <button class="button button-light" type="button" data-view="catalog-view">Перейти до каталогу</button>
+        </div>
+        <div class="editorial-grid">
+          <article class="info-card">
+            <span class="info-card-icon" aria-hidden="true">⌕</span>
+            <h3>Знаходьте своє</h3>
+            <p>Шукайте за назвою, автором або ISBN і фільтруйте каталог за жанром та наявністю.</p>
+          </article>
+          <article class="info-card">
+            <span class="info-card-icon" aria-hidden="true">▤</span>
+            <h3>Читайте зручніше</h3>
+            <p>Бронюйте примірники й переглядайте активні бронювання та історію читання у профілі.</p>
+          </article>
+          <article class="info-card">
+            <span class="info-card-icon" aria-hidden="true">♡</span>
+            <h3>Купуйте просто</h3>
+            <p>Додавайте книги в кошик, оформлюйте замовлення та оплачуйте його під час отримання в касі.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="support-view" class="page-view editorial-page" aria-labelledby="support-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Ми підкажемо</p>
+            <h2 id="support-title">Підтримка</h2>
+          </div>
+        </div>
+        <p class="page-intro">Короткі відповіді на поширені запитання про каталог, замовлення та бронювання.</p>
+        <div class="support-layout">
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary>Як оформити покупку?</summary>
+              <p>Додайте доступні книги до кошика, увійдіть у профіль читача й оформіть замовлення. Оплата відбувається в касі під час отримання.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Як забронювати книгу?</summary>
+              <p>Увійдіть як читач і скористайтеся кнопкою бронювання на картці книги. Статус бронювання буде доступний у вашому профілі.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Де переглянути свої замовлення?</summary>
+              <p>Відкрийте «Мій профіль», щоб побачити покупки, активні бронювання та історію читання.</p>
+            </details>
+          </div>
+          <aside class="panel-card support-card">
+            <p class="eyebrow">Потрібна допомога?</p>
+            <h3>Зверніться до працівника бібліотеки</h3>
+            <p class="muted-text">Касир допоможе з оплатою та отриманням замовлення, а адміністратор — з каталогом і профілем.</p>
+            <button class="button button-primary" type="button" data-view="profile-view">Відкрити профіль</button>
+          </aside>
+        </div>
+      </section>
+
+      <section id="cart-view" class="page-view" aria-labelledby="cart-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Ваш вибір</p>
+            <h2 id="cart-title">Кошик</h2>
+          </div>
+          <p id="cart-item-count" class="muted-text" aria-live="polite"></p>
+        </div>
+        <div class="checkout-layout">
+          <div id="cart-items" class="cart-items"></div>
+          <aside class="panel-card checkout-card">
+            <p class="eyebrow">Підсумок</p>
+            <h3>Оформлення замовлення</h3>
+            <div class="checkout-total">
+              <span>До сплати</span>
+              <strong id="cart-total">0 ₴</strong>
+            </div>
+            <p class="muted-text">Самовивіз із бібліотеки. Оплата касиру під час отримання.</p>
+            <form id="checkout-form">
+              <button id="checkout-button" class="button button-primary" type="submit">Оформити замовлення</button>
+            </form>
+          </aside>
+        </div>
+      </section>
+
+      <div id="profile-view" class="page-view" hidden>
+        <section id="guest-profile" class="dashboard-panel guest-profile" hidden>
+          <p class="eyebrow">Особистий кабінет</p>
+          <h2>Увійдіть до профілю</h2>
+          <p class="muted-text">Тут зберігаються ваші замовлення, бронювання та історія читання.</p>
+          <button id="profile-login-button" class="button button-primary" type="button">Увійти</button>
+        </section>
+
+        <section id="reader-panel" class="dashboard-panel" aria-labelledby="reader-title" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Особистий кабінет</p>
+              <h2 id="reader-title">Мій профіль</h2>
+              <p id="profile-summary" class="muted-text"></p>
+            </div>
+          </div>
+          <div class="tabs profile-tabs" role="tablist" aria-label="Розділи профілю читача">
+            <button id="orders-tab" class="tab-button is-active" type="button" role="tab" aria-selected="true" aria-controls="orders-panel" data-profile-tab="orders">Замовлення та покупки</button>
+            <button id="loans-tab" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="loans-panel" data-profile-tab="loans">Мої книги</button>
+          </div>
+          <div id="orders-panel" class="profile-pane" role="tabpanel" aria-labelledby="orders-tab">
+            <div id="reader-orders" class="order-list" aria-live="polite"></div>
+          </div>
+          <div id="loans-panel" class="profile-pane" role="tabpanel" aria-labelledby="loans-tab" hidden>
+            <div class="tabs loan-tabs" role="tablist" aria-label="Бронювання та історія читання">
+              <button class="tab-button is-active" type="button" role="tab" aria-selected="true" data-loan-filter="RESERVED">Активні бронювання</button>
+              <button class="tab-button" type="button" role="tab" aria-selected="false" data-loan-filter="RETURNED">Історія читання</button>
+            </div>
+            <div id="reader-loans" class="loan-list"></div>
+          </div>
+        </section>
+
+      <section id="staff-panel" class="dashboard-panel" aria-labelledby="staff-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Робочий простір</p>
+            <h2 id="staff-title">Панель працівника</h2>
+          </div>
+        </div>
+        <div class="staff-grid">
+          <div class="panel-card">
+            <h3>Активні бронювання</h3>
+            <p class="muted-text">Після повернення примірник знову стане доступним у каталозі.</p>
+            <div id="staff-loans" class="loan-list"></div>
+          </div>
+          <div class="panel-card">
+            <h3>Очікують оплати</h3>
+            <p class="muted-text">Підтверджуйте замовлення після оплати та видачі книги.</p>
+            <div id="staff-orders" class="order-list"></div>
+          </div>
+          <form id="cash-sale-form" class="panel-card form-grid">
+            <h3 class="full-width">Продаж на касі</h3>
+            <label class="full-width">Книга
+              <select name="bookId" required>
+                <option value="">Завантаження каталогу…</option>
+              </select>
+            </label>
+            <label>Кількість
+              <input name="quantity" type="number" min="1" max="99" value="1" required>
+            </label>
+            <button class="button button-primary full-width" type="submit">Зареєструвати продаж</button>
+            <p class="muted-text full-width">Після продажу кількість на складі зменшиться одразу.</p>
+          </form>
+          <div class="panel-card">
+            <h3>Останні касові продажі</h3>
+            <p class="muted-text">Журнал продажів із зазначенням працівника, який їх оформив.</p>
+            <div id="staff-sales" class="order-list"></div>
+          </div>
+          <form id="add-book-form" class="panel-card form-grid">
+            <h3 class="full-width">Додати книгу до каталогу</h3>
+            <label>Назва книги
+              <input name="title" required>
+            </label>
+            <label>Автор
+              <input name="author" required>
+            </label>
+            <label>ISBN
+              <input name="isbn" required>
+            </label>
+            <label>Рік видання
+              <input name="publishYear" type="number" min="0" max="2100" required>
+            </label>
+            <label>Жанр
+              <input name="genre" required placeholder="Наприклад, Класика">
+            </label>
+            <label>Кількість примірників
+              <input name="totalCopies" type="number" min="1" value="1" required>
+            </label>
+            <label>Ціна (₴)
+              <input name="price" type="number" min="0" step="0.01" value="0" required>
+            </label>
+            <label class="full-width">Посилання на обкладинку (необов’язково)
+              <input name="coverUrl" type="url" placeholder="https://...">
+            </label>
+            <label class="full-width">Опис
+              <textarea name="description" rows="3" required></textarea>
+            </label>
+            <button class="button button-primary full-width" type="submit">Додати до каталогу</button>
+          </form>
+          <form id="create-staff-form" class="panel-card form-grid">
+            <h3 class="full-width">Створити профіль працівника</h3>
+            <label>Ім’я та прізвище
+              <input name="fullName" minlength="2" required>
+            </label>
+            <label>Робоча електронна пошта
+              <input name="email" type="email" required>
+            </label>
+            <label>Пароль
+              <input name="password" type="password" minlength="8" required>
+            </label>
+            <label>Роль
+              <select name="role" required>
+                <option value="CASHIER">Касир</option>
+                <option value="ADMIN">Адміністратор</option>
+              </select>
+            </label>
+            <button class="button button-primary full-width" type="submit">Створити профіль</button>
+          </form>
+          <form id="currency-settings-form" class="panel-card form-grid">
+            <h3 class="full-width">Валюта каталогу</h3>
+            <p class="muted-text full-width">Ціни в базі зберігаються у гривнях. Вкажіть, скільки одиниць обраної валюти дорівнює 1 ₴.</p>
+            <label>Валюта відображення
+              <select name="currencyCode" required>
+                <option value="UAH">Гривня (UAH)</option>
+                <option value="USD">Долар США (USD)</option>
+                <option value="EUR">Євро (EUR)</option>
+              </select>
+            </label>
+            <label>Курс за 1 ₴
+              <input name="exchangeRate" type="number" min="0.000001" max="1000000" step="0.000001" value="1" required>
+            </label>
+            <button class="button button-primary full-width" type="submit">Зберегти валюту</button>
+          </form>
+        </div>
+      </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-main">
+        <div class="footer-brand">
+          <a class="brand" href="/" aria-label="Читальня — на головну">
+            <span class="brand-mark" aria-hidden="true">Ч</span>
+            <span>Читальня</span>
+          </a>
+          <p>Книжковий магазин і бібліотека університету. Знання починаються з хорошої книги.</p>
+        </div>
+        <div class="footer-links">
+          <h2>Навігація</h2>
+          <button type="button" data-view="catalog-view">Каталог</button>
+          <button type="button" data-view="new-arrivals-view">Новинки</button>
+          <button type="button" data-view="cart-view">Кошик</button>
+        </div>
+        <div class="footer-links">
+          <h2>Допомога</h2>
+          <button type="button" data-view="about-view">Про нас</button>
+          <button type="button" data-view="support-view">Підтримка</button>
+          <button type="button" data-view="profile-view">Мій профіль</button>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span id="current-year"></span> Читальня · бібліотека університету</span>
+        <span>Самовивіз і оплата — у касі бібліотеки</span>
+      </div>
+    </footer>
+
+    <dialog id="book-dialog" class="book-dialog" aria-labelledby="book-dialog-title">
+      <div class="dialog-heading">
+        <div>
+          <p id="book-dialog-genre" class="eyebrow"></p>
+          <h2 id="book-dialog-title"></h2>
+        </div>
+        <button id="close-book-dialog" class="icon-button" type="button" aria-label="Закрити">×</button>
+      </div>
+      <div class="book-dialog-layout">
+        <div class="book-dialog-cover">
+          <img id="book-dialog-image" alt="">
+        </div>
+        <div class="book-dialog-details">
+          <p id="book-dialog-author" class="book-author"></p>
+          <p id="book-dialog-description" class="book-dialog-description"></p>
+          <dl class="book-meta">
+            <div><dt>ISBN</dt><dd id="book-dialog-isbn"></dd></div>
+            <div><dt>У наявності</dt><dd id="book-dialog-stock"></dd></div>
+          </dl>
+          <p class="book-dialog-price"><span>Ціна</span><strong id="book-dialog-price"></strong></p>
+          <div id="book-dialog-actions" class="book-dialog-actions">
+            <button id="book-dialog-add" class="button button-primary" type="button">Додати до кошика</button>
+            <button id="book-dialog-reserve" class="button button-quiet" type="button">Забронювати</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="auth-dialog" class="auth-dialog">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">Читацький профіль</p>
+          <h2 id="auth-title">Вхід до системи</h2>
+        </div>
+        <button id="close-dialog" class="icon-button" type="button" aria-label="Закрити">×</button>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <label id="name-field" hidden>Ім’я та прізвище
+          <input name="fullName" minlength="2" autocomplete="name">
+        </label>
+        <label>Електронна пошта
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>Пароль
+          <input name="password" type="password" minlength="8" autocomplete="current-password" required>
+        </label>
+        <button id="auth-submit" class="button button-primary" type="submit">Увійти</button>
+      </form>
+      <p class="dialog-switch">
+        <span id="switch-text">Ще не маєте профілю?</span>
+        <button id="switch-auth-mode" class="text-button" type="button">Зареєструватися</button>
+      </p>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>
