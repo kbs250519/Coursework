@@ -1,0 +1,1269 @@
+const TOKEN_KEY = "libraryToken";
+const USER_KEY = "libraryUser";
+const CART_KEY = "libraryCart";
+
+let token = localStorage.getItem(TOKEN_KEY) || "";
+let currentUser = readSavedUser();
+let cart = readCart();
+let activeProfileTab = "orders";
+let activeLoanFilter = "RESERVED";
+let toastTimer;
+let knownGenres = null;
+let selectedBook = null;
+let currencySettings = { currencyCode: "UAH", exchangeRate: 1 };
+
+function readSavedUser() {
+  try {
+    const savedUser = localStorage.getItem(USER_KEY);
+    const user = savedUser ? JSON.parse(savedUser) : null;
+    if (user && user.role === "LIBRARIAN") user.role = "ADMIN";
+    return user;
+  } catch {
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    token = "";
+    return null;
+  }
+}
+
+function readCart() {
+  try {
+    const savedCart = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+    if (!Array.isArray(savedCart)) return [];
+    return savedCart.filter((item) =>
+      item &&
+      Number.isInteger(item.bookId) &&
+      item.bookId > 0 &&
+      Number.isInteger(item.quantity) &&
+      item.quantity > 0 &&
+      item.quantity <= 99
+    );
+  } catch {
+    localStorage.removeItem(CART_KEY);
+    return [];
+  }
+}
+
+function saveCart() {
+  localStorage.setItem(CART_KEY, JSON.stringify(cart));
+  updateCartBadge();
+}
+
+function updateCartBadge() {
+  const count = cart.reduce((total, item) => total + item.quantity, 0);
+  document.querySelector("#cart-count").textContent = String(count);
+  document.querySelector("#hero-cart-count").textContent = String(count);
+  document.querySelector("#cart-item-count").textContent =
+    `${cart.length} ${cart.length === 1 ? "позиція" : "позицій"} · ${count} шт.`;
+}
+
+function setActiveView(viewId) {
+  document.querySelectorAll(".page-view").forEach((view) => {
+    view.hidden = view.id !== viewId;
+  });
+  document.querySelectorAll(".primary-nav [data-view]").forEach((button) => {
+    const isActive = button.dataset.view === viewId;
+    button.classList.toggle("is-active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+
+  if (viewId === "cart-view") {
+    renderCart().catch((error) => showToast(error.message, true));
+  } else if (viewId === "catalog-view") {
+    loadBooks();
+  } else if (viewId === "new-arrivals-view") {
+    loadNewArrivals();
+  } else if (viewId === "profile-view") {
+    if (currentUser && currentUser.role === "READER") {
+      loadReaderOrders().catch((error) => showToast(error.message, true));
+      if (activeProfileTab === "loans") {
+        loadReaderLoans().catch((error) => showToast(error.message, true));
+      }
+    } else if (currentUser && ["ADMIN", "CASHIER"].includes(currentUser.role)) {
+      loadStaffLoans().catch((error) => showToast(error.message, true));
+      loadStaffOrders().catch((error) => showToast(error.message, true));
+      loadStaffSales().catch((error) => showToast(error.message, true));
+      loadCashierBooks().catch((error) => showToast(error.message, true));
+    }
+  }
+}
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function api(url, options = {}) {
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(url, { ...options, headers });
+  } catch {
+    throw new ApiError("Немає зв’язку із сервером. Запустіть npm start у папці проєкту.", 0);
+  }
+  let result = {};
+  try {
+    result = await response.json();
+  } catch {
+    result = {};
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) clearSession();
+    throw new ApiError(result.message || "Не вдалося виконати запит.", response.status);
+  }
+  return result;
+}
+
+function showToast(message, isError = false) {
+  const toast = document.querySelector("#toast");
+  toast.textContent = message;
+  toast.classList.toggle("is-error", isError);
+  toast.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toast.hidden = true;
+  }, 4200);
+}
+
+function showCatalogNotice(message) {
+  const notice = document.querySelector("#notice");
+  notice.textContent = message;
+  notice.hidden = !message;
+}
+
+function saveSession(session) {
+  token = session.token;
+  currentUser = session.user;
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+  updateUserInterface();
+  if (!document.querySelector("#profile-view").hidden) {
+    setActiveView("profile-view");
+  }
+}
+
+function clearSession() {
+  token = "";
+  currentUser = null;
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+  updateUserInterface();
+}
+
+function updateUserInterface() {
+  const isLoggedIn = Boolean(currentUser && token);
+  const isAdmin = isLoggedIn && currentUser.role === "ADMIN";
+  const isStaff = isLoggedIn && ["ADMIN", "CASHIER"].includes(currentUser.role);
+  const loginButton = document.querySelector("#login-button");
+  const registerButton = document.querySelector("#register-button");
+  const logoutButton = document.querySelector("#logout-button");
+  const userLabel = document.querySelector("#current-user");
+  const readerPanel = document.querySelector("#reader-panel");
+  const staffPanel = document.querySelector("#staff-panel");
+  const guestProfile = document.querySelector("#guest-profile");
+
+  loginButton.hidden = isLoggedIn;
+  registerButton.hidden = isLoggedIn;
+  logoutButton.hidden = !isLoggedIn;
+  userLabel.hidden = !isLoggedIn;
+  const roleLabels = { ADMIN: "Адміністратор", CASHIER: "Касир", READER: "Читач" };
+  userLabel.textContent = isLoggedIn
+    ? `${currentUser.fullName} · ${roleLabels[currentUser.role] || "Користувач"}`
+    : "";
+  readerPanel.hidden = !isLoggedIn || currentUser.role !== "READER";
+  staffPanel.hidden = !isStaff;
+  guestProfile.hidden = isLoggedIn;
+  document.querySelector("#profile-summary").textContent = isLoggedIn
+    ? `${currentUser.fullName} · ${currentUser.email}`
+    : "";
+  document.querySelector("#staff-title").textContent = isAdmin
+    ? "Панель адміністратора"
+    : "Панель касира";
+  document.querySelector("#add-book-form").hidden = !isAdmin;
+  document.querySelector("#create-staff-form").hidden = !isAdmin;
+  document.querySelector("#currency-settings-form").hidden = !isAdmin;
+
+  if (isLoggedIn && currentUser.role === "READER") {
+    loadReaderLoans().catch((error) => showToast(error.message, true));
+  }
+  if (isStaff) {
+    loadStaffLoans().catch((error) => showToast(error.message, true));
+    loadStaffOrders().catch((error) => showToast(error.message, true));
+    loadStaffSales().catch((error) => showToast(error.message, true));
+    loadCashierBooks().catch((error) => showToast(error.message, true));
+  }
+  updateCartBadge();
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function splitCoverTitle(title) {
+  const words = title.split(/\s+/);
+  const lines = [];
+  let line = "";
+
+  for (const word of words) {
+    const nextLine = line ? `${line} ${word}` : word;
+    if (nextLine.length > 18 && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = nextLine;
+    }
+  }
+  if (line) lines.push(line);
+  if (lines.length > 3) {
+    lines.length = 3;
+    lines[2] = `${lines[2].slice(0, 15)}…`;
+  }
+  return lines;
+}
+
+function formatPrice(value, settings = currencySettings) {
+  const price = Number(value);
+  return price === 0
+    ? "Безкоштовно"
+    : new Intl.NumberFormat("uk-UA", {
+        style: "currency",
+        currency: settings.currencyCode
+      }).format(price * settings.exchangeRate);
+}
+
+function addToCart(bookId) {
+  const item = cart.find((entry) => entry.bookId === bookId);
+  if (item && item.quantity >= 99) {
+    showToast("У кошику вже максимальна кількість примірників цієї книги.", true);
+    return;
+  }
+  if (item) item.quantity += 1;
+  else cart.push({ bookId, quantity: 1 });
+  saveCart();
+  showToast("Книгу додано до кошика.");
+}
+
+function createCoverImage(book, index) {
+  const palettes = [
+    ["#315d49", "#d9b675", "#f7edda"],
+    ["#6d4550", "#d8a880", "#f6e8d8"],
+    ["#435975", "#c79c63", "#f3eadc"],
+    ["#7a5943", "#d9c08c", "#faf1df"]
+  ];
+  const [background, accent, paper] = palettes[index % palettes.length];
+  const titleLines = splitCoverTitle(book.title)
+    .map((line, lineIndex) =>
+      `<tspan x="38" dy="${lineIndex === 0 ? 0 : 42}">${escapeXml(line)}</tspan>`
+    )
+    .join("");
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560">
+      <defs>
+        <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="${paper}"/>
+          <stop offset="1" stop-color="#e7d8bd"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="560" fill="${background}"/>
+      <rect x="17" y="17" width="366" height="526" rx="8" fill="url(#paper)"/>
+      <path d="M17 17h24v526H17z" fill="${accent}"/>
+      <circle cx="310" cy="112" r="52" fill="${accent}" opacity=".72"/>
+      <circle cx="310" cy="112" r="36" fill="none" stroke="${background}" stroke-width="2"/>
+      <path d="M268 112h84M310 70v84" stroke="${background}" stroke-width="1.5" opacity=".8"/>
+      <text x="54" y="76" fill="${background}" font-family="Georgia,serif" font-size="15" letter-spacing="3">ЧИТАЛЬНЯ</text>
+      <path d="M54 96h160" stroke="${accent}" stroke-width="3"/>
+      <text x="54" y="230" fill="${background}" font-family="Georgia,serif" font-size="34" font-weight="700">${titleLines}</text>
+      <path d="M54 382h235" stroke="${accent}" stroke-width="2"/>
+      <text x="54" y="418" fill="${background}" font-family="Arial,sans-serif" font-size="17">${escapeXml(book.author)}</text>
+      <text x="54" y="500" fill="${background}" font-family="Arial,sans-serif" font-size="12" letter-spacing="2">УНІВЕРСИТЕТСЬКА БІБЛІОТЕКА</text>
+    </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-count") {
+  const grid = document.querySelector(gridSelector);
+  const count = document.querySelector(countSelector);
+  grid.replaceChildren();
+  if (count) count.textContent = `${books.length} ${books.length === 1 ? "книга" : "книг"}`;
+
+  if (books.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "За вашим запитом книг не знайдено. Спробуйте змінити фільтри.";
+    grid.append(empty);
+    return;
+  }
+
+  for (const [index, book] of books.entries()) {
+    const card = document.createElement("article");
+    card.className = "book-card";
+
+    const cover = document.createElement("div");
+    cover.className = "book-cover";
+    const image = document.createElement("img");
+    image.src = book.coverUrl || createCoverImage(book, index);
+    image.alt = `Обкладинка книги «${book.title}»`;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      image.src = createCoverImage(book, index);
+    }, { once: true });
+    cover.append(image);
+
+    const availability = document.createElement("span");
+    availability.className = `availability${book.availableCopies < 1 ? " is-empty" : ""}`;
+    availability.textContent = book.availableCopies > 0
+      ? `В наявності: ${book.availableCopies} шт.`
+      : "Немає в наявності";
+    cover.append(availability);
+
+    const info = document.createElement("div");
+    info.className = "book-info";
+    const genre = document.createElement("p");
+    genre.className = "book-genre";
+    genre.textContent = book.genre;
+    const title = document.createElement("h3");
+    title.textContent = book.title;
+    const author = document.createElement("p");
+    author.className = "book-author";
+    author.textContent = `${book.author} · ${book.publishYear}`;
+    const description = document.createElement("p");
+    description.className = "muted-text";
+    description.textContent = book.description;
+    const priceRow = document.createElement("div");
+    priceRow.className = "book-price-row";
+    const priceLabel = document.createElement("span");
+    priceLabel.className = "book-price";
+    priceLabel.textContent = formatPrice(book.price);
+    priceRow.append(priceLabel);
+
+    let stockEditor = null;
+    if (currentUser && currentUser.role === "ADMIN") {
+      const priceForm = document.createElement("form");
+      priceForm.className = "price-editor";
+      const priceInput = document.createElement("input");
+      priceInput.type = "number";
+      priceInput.min = "0";
+      priceInput.step = "0.01";
+      priceInput.required = true;
+      priceInput.value = String(book.price);
+      priceInput.setAttribute("aria-label", `Нова ціна книги «${book.title}» у гривнях`);
+      const savePriceButton = document.createElement("button");
+      savePriceButton.className = "button button-quiet";
+      savePriceButton.type = "submit";
+      savePriceButton.textContent = "Зберегти";
+      priceForm.append(priceInput, savePriceButton);
+      priceForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        savePriceButton.disabled = true;
+        try {
+          await api(`/api/books/${book.id}/price`, {
+            method: "PATCH",
+            body: JSON.stringify({ price: Number(priceInput.value) })
+          });
+          showToast("Ціну книги оновлено.");
+          await refreshCatalogViews();
+        } catch (error) {
+          showToast(error.message || "Не вдалося змінити ціну.", true);
+        } finally {
+          savePriceButton.disabled = false;
+        }
+      });
+      priceRow.append(priceForm);
+
+      stockEditor = document.createElement("form");
+      stockEditor.className = "stock-editor";
+      const stockLabel = document.createElement("label");
+      stockLabel.textContent = "Усього примірників";
+      const stockInput = document.createElement("input");
+      stockInput.type = "number";
+      stockInput.min = "0";
+      stockInput.step = "1";
+      stockInput.required = true;
+      stockInput.value = String(book.totalCopies);
+      stockInput.setAttribute("aria-label", `Загальна кількість примірників книги «${book.title}»`);
+      stockLabel.append(stockInput);
+      const stockButton = document.createElement("button");
+      stockButton.className = "button button-quiet";
+      stockButton.type = "submit";
+      stockButton.textContent = "Оновити";
+      stockEditor.append(stockLabel, stockButton);
+      stockEditor.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        stockButton.disabled = true;
+        try {
+          const result = await api(`/api/books/${book.id}/stock`, {
+            method: "PATCH",
+            body: JSON.stringify({ totalCopies: Number(stockInput.value) })
+          });
+          showToast(
+            `${result.message} Доступно: ${result.book.availableCopies} примірників.`
+          );
+          await refreshCatalogViews();
+        } catch (error) {
+          showToast(error.message || "Не вдалося оновити кількість примірників.", true);
+        } finally {
+          stockButton.disabled = false;
+        }
+      });
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "book-actions";
+    const detailsButton = document.createElement("button");
+    detailsButton.type = "button";
+    detailsButton.className = "button button-quiet";
+    detailsButton.textContent = "Докладніше";
+    detailsButton.addEventListener("click", () => openBookDialog(book, index));
+    actions.append(detailsButton);
+
+    if (!currentUser || currentUser.role === "READER") {
+      const buyButton = document.createElement("button");
+      buyButton.type = "button";
+      buyButton.className = "button button-primary";
+      buyButton.textContent = currentUser ? "Додати до кошика" : "Увійти для покупки";
+      buyButton.disabled = book.availableCopies < 1;
+      buyButton.addEventListener("click", () => {
+        if (currentUser) addToCart(book.id);
+        else openAuthDialog("login");
+      });
+
+      const reserveButton = document.createElement("button");
+      reserveButton.type = "button";
+      reserveButton.className = "button button-quiet";
+      reserveButton.textContent = book.availableCopies > 0 ? "Забронювати" : "Немає примірників";
+      reserveButton.disabled = book.availableCopies < 1;
+      reserveButton.addEventListener("click", () => {
+        if (currentUser) reserveBook(book.id);
+        else openAuthDialog("login");
+      });
+      actions.append(buyButton, reserveButton);
+    } else if (currentUser.role === "ADMIN") {
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "button button-danger";
+      deleteButton.textContent = "Вилучити з каталогу";
+      deleteButton.addEventListener("click", async () => {
+        const confirmed = window.confirm(
+          `Вилучити «${book.title}» з каталогу? Історію замовлень і бронювань буде збережено.`
+        );
+        if (!confirmed) return;
+
+        deleteButton.disabled = true;
+        try {
+          const result = await api(`/api/books/${book.id}`, { method: "DELETE" });
+          showToast(result.message);
+          await refreshCatalogViews();
+        } catch (error) {
+          showToast(error.message || "Не вдалося вилучити книгу.", true);
+        } finally {
+          deleteButton.disabled = false;
+        }
+      });
+      actions.append(deleteButton);
+    }
+
+    info.append(genre, title, author, description, priceRow);
+    if (stockEditor) info.append(stockEditor);
+    info.append(actions);
+    card.append(cover, info);
+    grid.append(card);
+  }
+}
+
+function openBookDialog(book, index) {
+  selectedBook = book;
+  const dialog = document.querySelector("#book-dialog");
+  const image = document.querySelector("#book-dialog-image");
+  image.src = book.coverUrl || createCoverImage(book, index);
+  image.alt = `Обкладинка книги «${book.title}»`;
+  image.onerror = () => {
+    image.onerror = null;
+    image.src = createCoverImage(book, index);
+  };
+  document.querySelector("#book-dialog-title").textContent = book.title;
+  document.querySelector("#book-dialog-genre").textContent = book.genre;
+  document.querySelector("#book-dialog-author").textContent =
+    `${book.author} · ${book.publishYear}`;
+  document.querySelector("#book-dialog-description").textContent = book.description;
+  document.querySelector("#book-dialog-isbn").textContent = book.isbn;
+  document.querySelector("#book-dialog-stock").textContent =
+    book.availableCopies > 0 ? `${book.availableCopies} прим.` : "Немає в наявності";
+  document.querySelector("#book-dialog-price").textContent = formatPrice(book.price);
+
+  const actions = document.querySelector("#book-dialog-actions");
+  const canOrder = !currentUser || currentUser.role === "READER";
+  actions.hidden = !canOrder;
+  const addButton = document.querySelector("#book-dialog-add");
+  const reserveButton = document.querySelector("#book-dialog-reserve");
+  addButton.disabled = book.availableCopies < 1;
+  reserveButton.disabled = book.availableCopies < 1;
+  addButton.textContent = currentUser ? "Додати до кошика" : "Увійти для покупки";
+  reserveButton.textContent = currentUser ? "Забронювати" : "Увійти для бронювання";
+  dialog.showModal();
+}
+
+async function renderCart() {
+  const list = document.querySelector("#cart-items");
+  const checkoutButton = document.querySelector("#checkout-button");
+  list.replaceChildren();
+  updateCartBadge();
+
+  if (cart.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    const message = document.createElement("p");
+    message.textContent = "Кошик поки порожній.";
+    const browseButton = document.createElement("button");
+    browseButton.className = "button button-primary";
+    browseButton.type = "button";
+    browseButton.textContent = "Перейти до каталогу";
+    browseButton.addEventListener("click", () => setActiveView("catalog-view"));
+    empty.append(message, browseButton);
+    list.append(empty);
+    document.querySelector("#cart-total").textContent = formatPrice(0);
+    checkoutButton.disabled = true;
+    return;
+  }
+
+  const result = await api("/api/books");
+  const books = new Map(result.books.map((book) => [book.id, book]));
+  let totalCents = 0;
+  let unavailable = false;
+
+  for (const item of cart) {
+    const book = books.get(item.bookId);
+    const row = document.createElement("article");
+    row.className = "cart-item";
+    if (!book) {
+      unavailable = true;
+      const missing = document.createElement("p");
+      missing.textContent = "Ця книга більше недоступна в каталозі.";
+      const removeButton = document.createElement("button");
+      removeButton.className = "text-button";
+      removeButton.type = "button";
+      removeButton.textContent = "Видалити";
+      removeButton.addEventListener("click", () => {
+        cart = cart.filter((entry) => entry.bookId !== item.bookId);
+        saveCart();
+        renderCart().catch((error) => showToast(error.message, true));
+      });
+      row.append(missing, removeButton);
+    } else {
+      const title = document.createElement("h3");
+      title.textContent = book.title;
+      const author = document.createElement("p");
+      author.className = "muted-text";
+      author.textContent = book.author;
+      const unitPriceCents = Math.round(Number(book.price) * 100);
+      totalCents += unitPriceCents * item.quantity;
+
+      const details = document.createElement("div");
+      details.className = "cart-item-details";
+      details.append(title, author);
+
+      const price = document.createElement("p");
+      price.className = "cart-item-price";
+      price.textContent = `${formatPrice(book.price)} за примірник`;
+
+      const quantityLabel = document.createElement("label");
+      quantityLabel.className = "cart-quantity";
+      quantityLabel.textContent = "Кількість";
+      const quantity = document.createElement("input");
+      quantity.type = "number";
+      quantity.min = "1";
+      quantity.max = "99";
+      quantity.value = String(item.quantity);
+      quantity.setAttribute("aria-label", `Кількість книги «${book.title}»`);
+      quantity.addEventListener("change", () => {
+        const newQuantity = Number(quantity.value);
+        if (!Number.isInteger(newQuantity) || newQuantity < 1 || newQuantity > 99) {
+          quantity.value = String(item.quantity);
+          return;
+        }
+        item.quantity = newQuantity;
+        saveCart();
+        renderCart().catch((error) => showToast(error.message, true));
+      });
+      quantityLabel.append(quantity);
+
+      const subtotal = document.createElement("strong");
+      subtotal.className = "cart-item-subtotal";
+      subtotal.textContent = formatPrice(unitPriceCents * item.quantity / 100);
+
+      const removeButton = document.createElement("button");
+      removeButton.className = "text-button";
+      removeButton.type = "button";
+      removeButton.textContent = "Видалити";
+      removeButton.addEventListener("click", () => {
+        cart = cart.filter((entry) => entry.bookId !== item.bookId);
+        saveCart();
+        renderCart().catch((error) => showToast(error.message, true));
+      });
+
+      if (book.availableCopies < item.quantity) {
+        unavailable = true;
+        const stockNote = document.createElement("p");
+        stockNote.className = "stock-warning";
+        stockNote.textContent = `Зараз доступно лише ${book.availableCopies} прим.`;
+        details.append(stockNote);
+      }
+
+      row.append(details, price, quantityLabel, subtotal, removeButton);
+    }
+    list.append(row);
+  }
+
+  document.querySelector("#cart-total").textContent = formatPrice(totalCents / 100);
+  checkoutButton.disabled = unavailable ||
+    (currentUser !== null && currentUser.role !== "READER");
+}
+
+async function submitOrder(event) {
+  event.preventDefault();
+  if (!currentUser) {
+    openAuthDialog("login");
+    return;
+  }
+  if (currentUser.role !== "READER") {
+    showToast("Оформити замовлення може лише читач.", true);
+    return;
+  }
+  if (cart.length === 0) return;
+
+  const checkoutButton = document.querySelector("#checkout-button");
+  checkoutButton.disabled = true;
+  try {
+    const result = await api("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({ items: cart })
+    });
+    cart = [];
+    saveCart();
+    showToast(`${result.message} Сума: ${formatPrice(result.totalPrice, result)}.`);
+    activeProfileTab = "orders";
+    document.querySelector("#orders-panel").hidden = false;
+    document.querySelector("#loans-panel").hidden = true;
+    document.querySelectorAll("[data-profile-tab]").forEach((tab) => {
+      const isActive = tab.dataset.profileTab === activeProfileTab;
+      tab.classList.toggle("is-active", isActive);
+      tab.setAttribute("aria-selected", String(isActive));
+    });
+    setActiveView("profile-view");
+  } catch (error) {
+    showToast(error.message || "Не вдалося оформити замовлення.", true);
+    await renderCart();
+  } finally {
+    checkoutButton.disabled = false;
+  }
+}
+
+function updateGenreOptions(books) {
+  if (knownGenres !== null) return;
+  const select = document.querySelector("#genre-filter");
+  const selectedGenre = select.value;
+  const genres = [...new Set(books.map((book) => book.genre))].sort((a, b) => a.localeCompare(b, "uk"));
+  knownGenres = genres;
+  select.replaceChildren(new Option("Усі жанри", ""));
+  for (const genre of genres) select.add(new Option(genre, genre));
+  select.value = genres.includes(selectedGenre) ? selectedGenre : "";
+}
+
+async function loadBooks() {
+  const params = new URLSearchParams();
+  const search = document.querySelector("#search-input").value.trim();
+  const genre = document.querySelector("#genre-filter").value;
+  if (search) params.set("search", search);
+  if (genre) params.set("genre", genre);
+
+  showCatalogNotice("");
+  try {
+    const query = params.toString();
+    const result = await api(`/api/books${query ? `?${query}` : ""}`);
+    const books = result.books;
+    if (!search && !genre) {
+      knownGenres = null;
+      updateGenreOptions(books);
+    }
+    const onlyAvailable = document.querySelector("#available-filter").checked;
+    renderBooks(onlyAvailable ? books.filter((book) => book.availableCopies > 0) : books);
+  } catch (error) {
+    showCatalogNotice(error.message || "Не вдалося завантажити каталог.");
+  }
+}
+
+async function loadNewArrivals() {
+  const notice = document.querySelector("#new-arrivals-notice");
+  notice.hidden = true;
+  notice.textContent = "";
+  try {
+    const result = await api("/api/books");
+    const newest = [...result.books]
+      .sort((a, b) => b.publishYear - a.publishYear || a.title.localeCompare(b.title, "uk"))
+      .slice(0, 6);
+    renderBooks(newest, "#new-arrivals-grid", "#new-arrivals-count");
+  } catch (error) {
+    notice.textContent = error.message || "Не вдалося завантажити новинки.";
+    notice.hidden = false;
+  }
+}
+
+async function refreshCatalogViews() {
+  await Promise.all([loadBooks(), loadNewArrivals()]);
+}
+
+async function reserveBook(bookId) {
+  try {
+    const result = await api(`/api/books/${bookId}/reserve`, { method: "POST" });
+    showToast(result.message);
+    await refreshCatalogViews();
+    await loadReaderLoans();
+  } catch (error) {
+    showToast(error.message || "Не вдалося забронювати книгу.", true);
+  }
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("uk-UA", { dateStyle: "medium" }).format(new Date(value));
+}
+
+function createOrderItemsList(items, settings = currencySettings) {
+  const list = document.createElement("ul");
+  list.className = "order-items";
+  for (const item of items) {
+    const row = document.createElement("li");
+    row.textContent =
+      `${item.title} · ${item.quantity} × ${formatPrice(item.unitPrice, settings)}`;
+    list.append(row);
+  }
+  return list;
+}
+
+function orderStatusLabel(status) {
+  return {
+    PENDING: "Очікує оплати",
+    COMPLETED: "Придбано",
+    CANCELLED: "Скасовано"
+  }[status] || "Невідомий статус";
+}
+
+async function loadReaderOrders() {
+  if (!currentUser || currentUser.role !== "READER") return;
+  const result = await api("/api/my-orders");
+  const list = document.querySelector("#reader-orders");
+  list.replaceChildren();
+
+  if (result.orders.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Замовлень ще немає. Оберіть книги в каталозі.";
+    list.append(empty);
+    return;
+  }
+
+  for (const order of result.orders) {
+    const card = document.createElement("article");
+    card.className = "order-card";
+    const heading = document.createElement("div");
+    heading.className = "order-heading";
+    const orderName = document.createElement("h3");
+    orderName.textContent = `Замовлення №${order.id}`;
+    const status = document.createElement("span");
+    status.className = `order-status status-${order.status.toLowerCase()}`;
+    status.textContent = orderStatusLabel(order.status);
+    heading.append(orderName, status);
+
+    const date = document.createElement("p");
+    date.className = "muted-text";
+    date.textContent = formatDate(order.createdAt);
+    const items = createOrderItemsList(order.items, order);
+    const total = document.createElement("strong");
+    total.className = "order-total";
+    total.textContent = `Разом: ${formatPrice(order.totalPrice, order)}`;
+    card.append(heading, date, items, total);
+    list.append(card);
+  }
+}
+
+async function loadReaderLoans() {
+  if (!currentUser || currentUser.role !== "READER") return;
+  const result = await api(`/api/my-books/${currentUser.id}`);
+  const loans = result.loans.filter((loan) => loan.status === activeLoanFilter);
+  const list = document.querySelector("#reader-loans");
+  list.replaceChildren();
+
+  if (loans.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = activeLoanFilter === "RESERVED"
+      ? "У вас поки немає активних бронювань."
+      : "Історія повернених книг поки порожня.";
+    list.append(empty);
+    return;
+  }
+
+  for (const loan of loans) {
+    const item = document.createElement("article");
+    item.className = "loan-item";
+    const details = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = loan.title;
+    const author = document.createElement("p");
+    author.textContent = `${loan.author} · ${loan.genre}`;
+    const reservedAt = document.createElement("p");
+    reservedAt.textContent = `Дата бронювання: ${formatDate(loan.reservedAt)}`;
+    details.append(title, author, reservedAt);
+    const status = document.createElement("span");
+    status.className = "loan-status";
+    status.textContent = loan.status === "RESERVED"
+      ? "Очікує на видачу"
+      : `Повернено: ${formatDate(loan.returnedAt)}`;
+    item.append(details, status);
+    list.append(item);
+  }
+}
+
+async function loadStaffLoans() {
+  if (!currentUser || !["ADMIN", "CASHIER"].includes(currentUser.role)) return;
+  const result = await api("/api/loans");
+  const list = document.querySelector("#staff-loans");
+  list.replaceChildren();
+
+  if (result.loans.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Активних бронювань немає.";
+    list.append(empty);
+    return;
+  }
+
+  for (const loan of result.loans) {
+    const item = document.createElement("article");
+    item.className = "loan-item";
+    const details = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = loan.title;
+    const reader = document.createElement("p");
+    reader.textContent = `${loan.fullName} · ${loan.email}`;
+    const author = document.createElement("p");
+    author.textContent = loan.author;
+    details.append(title, reader, author);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-primary";
+    button.textContent = "Прийняти повернення";
+    button.addEventListener("click", () => returnBook(loan.bookId, loan.loanId));
+    item.append(details, button);
+    list.append(item);
+  }
+}
+
+async function loadStaffOrders() {
+  if (!currentUser || !["ADMIN", "CASHIER"].includes(currentUser.role)) return;
+  const result = await api("/api/orders");
+  const list = document.querySelector("#staff-orders");
+  list.replaceChildren();
+
+  if (result.orders.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Замовлень, що очікують оплати, немає.";
+    list.append(empty);
+    return;
+  }
+
+  for (const order of result.orders) {
+    const card = document.createElement("article");
+    card.className = "order-card";
+    const heading = document.createElement("div");
+    heading.className = "order-heading";
+    const orderName = document.createElement("h3");
+    orderName.textContent = `Замовлення №${order.id}`;
+    const status = document.createElement("span");
+    status.className = "order-status status-pending";
+    status.textContent = orderStatusLabel(order.status);
+    heading.append(orderName, status);
+
+    const customer = document.createElement("p");
+    customer.className = "muted-text";
+    customer.textContent = `${order.fullName} · ${order.email}`;
+    const items = createOrderItemsList(order.items, order);
+    const total = document.createElement("strong");
+    total.className = "order-total";
+    total.textContent = `До сплати: ${formatPrice(order.totalPrice, order)}`;
+
+    const actions = document.createElement("div");
+    actions.className = "order-actions";
+    const completeButton = document.createElement("button");
+    completeButton.className = "button button-primary";
+    completeButton.type = "button";
+    completeButton.textContent = "Підтвердити оплату та видачу";
+    completeButton.addEventListener("click", () => processOrder(order.id, "complete"));
+    const cancelButton = document.createElement("button");
+    cancelButton.className = "button button-quiet";
+    cancelButton.type = "button";
+    cancelButton.textContent = "Скасувати";
+    cancelButton.addEventListener("click", () => processOrder(order.id, "cancel"));
+    actions.append(completeButton, cancelButton);
+    card.append(heading, customer, items, total, actions);
+    list.append(card);
+  }
+}
+
+async function loadCashierBooks() {
+  if (!currentUser || !["ADMIN", "CASHIER"].includes(currentUser.role)) return;
+  const select = document.querySelector("#cash-sale-form [name='bookId']");
+  const submitButton = document.querySelector("#cash-sale-form button[type='submit']");
+  const result = await api("/api/books");
+  const availableBooks = result.books.filter((book) => book.availableCopies > 0);
+  select.replaceChildren(new Option(
+    availableBooks.length ? "Оберіть книгу" : "Немає доступних примірників",
+    ""
+  ));
+  for (const book of availableBooks) {
+    select.add(new Option(
+      `${book.title} · ${formatPrice(book.price)} · доступно ${book.availableCopies}`,
+      String(book.id)
+    ));
+  }
+  submitButton.disabled = availableBooks.length === 0;
+}
+
+async function loadStaffSales() {
+  if (!currentUser || !["ADMIN", "CASHIER"].includes(currentUser.role)) return;
+  const result = await api("/api/sales");
+  const list = document.querySelector("#staff-sales");
+  list.replaceChildren();
+
+  if (result.sales.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Касових продажів ще немає.";
+    list.append(empty);
+    return;
+  }
+
+  for (const sale of result.sales) {
+    const card = document.createElement("article");
+    card.className = "order-card";
+    const heading = document.createElement("div");
+    heading.className = "order-heading";
+    const title = document.createElement("h3");
+    title.textContent = `Продаж №${sale.id}`;
+    const total = document.createElement("strong");
+    total.className = "order-total";
+    total.textContent = formatPrice(sale.totalPrice, sale);
+    heading.append(title, total);
+
+    const details = document.createElement("p");
+    details.className = "muted-text";
+    details.textContent = `${sale.cashierName} · ${formatDate(sale.createdAt)}`;
+    card.append(heading, details, createOrderItemsList(sale.items, sale));
+    list.append(card);
+  }
+}
+
+async function processOrder(orderId, action) {
+  try {
+    const result = await api(`/api/orders/${orderId}/${action}`, { method: "POST" });
+    showToast(result.message);
+    await Promise.all([loadStaffOrders(), refreshCatalogViews()]);
+  } catch (error) {
+    showToast(error.message || "Не вдалося обробити замовлення.", true);
+  }
+}
+
+async function returnBook(bookId, loanId) {
+  try {
+    const result = await api(`/api/books/${bookId}/return`, {
+      method: "POST",
+      body: JSON.stringify({ loanId })
+    });
+    showToast(result.message);
+    await refreshCatalogViews();
+    await loadStaffLoans();
+  } catch (error) {
+    showToast(error.message || "Не вдалося прийняти повернення.", true);
+  }
+}
+
+let authMode = "login";
+
+function openAuthDialog(mode) {
+  authMode = mode;
+  const dialog = document.querySelector("#auth-dialog");
+  const nameInput = document.querySelector("#name-field input");
+  const isRegister = mode === "register";
+  document.querySelector("#name-field").hidden = !isRegister;
+  nameInput.required = isRegister;
+  document.querySelector("#auth-title").textContent = isRegister ? "Реєстрація" : "Вхід до системи";
+  document.querySelector("#auth-submit").textContent = isRegister ? "Створити профіль" : "Увійти";
+  document.querySelector("#switch-text").textContent = isRegister ? "Вже маєте профіль?" : "Ще не маєте профілю?";
+  document.querySelector("#switch-auth-mode").textContent = isRegister ? "Увійти" : "Зареєструватися";
+  document.querySelector("#auth-form [name='password']").autocomplete = isRegister ? "new-password" : "current-password";
+  if (!dialog.open) dialog.showModal();
+}
+
+document.querySelector("#login-button").addEventListener("click", () => openAuthDialog("login"));
+document.querySelector("#register-button").addEventListener("click", () => openAuthDialog("register"));
+document.querySelector("#close-dialog").addEventListener("click", () => {
+  document.querySelector("#auth-dialog").close();
+});
+document.querySelector("#switch-auth-mode").addEventListener("click", () => {
+  openAuthDialog(authMode === "login" ? "register" : "login");
+});
+document.querySelector("#logout-button").addEventListener("click", () => {
+  clearSession();
+  showToast("Ви вийшли зі свого облікового запису.");
+  refreshCatalogViews();
+});
+document.querySelector("#profile-login-button").addEventListener("click", () => openAuthDialog("login"));
+document.querySelectorAll("[data-view]").forEach((button) => {
+  button.addEventListener("click", () => setActiveView(button.dataset.view));
+});
+document.querySelector("#checkout-form").addEventListener("submit", submitOrder);
+document.querySelector("#current-year").textContent = String(new Date().getFullYear());
+
+document.querySelector("#close-book-dialog").addEventListener("click", () => {
+  document.querySelector("#book-dialog").close();
+});
+document.querySelector("#book-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.querySelector("#book-dialog-add").addEventListener("click", () => {
+  if (!selectedBook) return;
+  if (!currentUser) {
+    document.querySelector("#book-dialog").close();
+    openAuthDialog("login");
+    return;
+  }
+  if (currentUser.role === "READER") addToCart(selectedBook.id);
+  document.querySelector("#book-dialog").close();
+});
+document.querySelector("#book-dialog-reserve").addEventListener("click", () => {
+  if (!selectedBook) return;
+  if (!currentUser) {
+    document.querySelector("#book-dialog").close();
+    openAuthDialog("login");
+    return;
+  }
+  if (currentUser.role === "READER") reserveBook(selectedBook.id);
+  document.querySelector("#book-dialog").close();
+});
+
+document.querySelector("#auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const body = {
+    fullName: form.get("fullName"),
+    email: form.get("email"),
+    password: form.get("password")
+  };
+  const endpoint = authMode === "register" ? "/api/register" : "/api/login";
+  const submitButton = document.querySelector("#auth-submit");
+  submitButton.disabled = true;
+
+  try {
+    const result = await api(endpoint, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+    saveSession(result);
+    document.querySelector("#auth-dialog").close();
+    formElement.reset();
+    showToast(authMode === "register" ? "Вітаємо! Ваш профіль створено." : "Ви успішно увійшли.");
+    await refreshCatalogViews();
+  } catch (error) {
+    showToast(error.message || "Не вдалося виконати вхід.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.querySelector("#search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  loadBooks();
+});
+document.querySelector("#genre-filter").addEventListener("change", loadBooks);
+document.querySelector("#available-filter").addEventListener("change", loadBooks);
+
+document.querySelectorAll("[data-loan-filter]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeLoanFilter = button.dataset.loanFilter;
+    document.querySelectorAll("[data-loan-filter]").forEach((tab) => {
+      const isActive = tab === button;
+      tab.classList.toggle("is-active", isActive);
+      tab.setAttribute("aria-selected", String(isActive));
+    });
+    loadReaderLoans().catch((error) => showToast(error.message, true));
+  });
+});
+
+document.querySelectorAll("[data-profile-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activeProfileTab = button.dataset.profileTab;
+    document.querySelector("#orders-panel").hidden = activeProfileTab !== "orders";
+    document.querySelector("#loans-panel").hidden = activeProfileTab !== "loans";
+    document.querySelectorAll("[data-profile-tab]").forEach((tab) => {
+      const isActive = tab === button;
+      tab.classList.toggle("is-active", isActive);
+      tab.setAttribute("aria-selected", String(isActive));
+    });
+    if (activeProfileTab === "orders") {
+      loadReaderOrders().catch((error) => showToast(error.message, true));
+    } else {
+      loadReaderLoans().catch((error) => showToast(error.message, true));
+    }
+  });
+});
+
+document.querySelector("#add-book-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const book = Object.fromEntries(form.entries());
+  const submitButton = formElement.querySelector("button[type='submit']");
+  book.publishYear = Number(book.publishYear);
+  book.totalCopies = Number(book.totalCopies);
+  book.price = Number(book.price);
+  submitButton.disabled = true;
+
+  try {
+    await api("/api/books", {
+      method: "POST",
+      body: JSON.stringify(book)
+    });
+    formElement.reset();
+    showToast("Книгу додано до каталогу.");
+    await refreshCatalogViews();
+  } catch (error) {
+    showToast(error.message || "Не вдалося додати книгу.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.querySelector("#create-staff-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const submitButton = formElement.querySelector("button[type='submit']");
+  submitButton.disabled = true;
+
+  try {
+    await api("/api/staff", {
+      method: "POST",
+      body: JSON.stringify(Object.fromEntries(form.entries()))
+    });
+    formElement.reset();
+    showToast("Профіль працівника створено.");
+  } catch (error) {
+    showToast(error.message || "Не вдалося створити профіль.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.querySelector("#cash-sale-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const submitButton = formElement.querySelector("button[type='submit']");
+  const items = [{
+    bookId: Number(form.get("bookId")),
+    quantity: Number(form.get("quantity"))
+  }];
+  submitButton.disabled = true;
+
+  try {
+    const result = await api("/api/sales", {
+      method: "POST",
+      body: JSON.stringify({ items })
+    });
+    showToast(`${result.message} Сума: ${formatPrice(result.totalPrice, result)}.`);
+    formElement.elements.quantity.value = "1";
+    await Promise.all([loadStaffSales(), loadCashierBooks(), refreshCatalogViews()]);
+  } catch (error) {
+    showToast(error.message || "Не вдалося зареєструвати продаж.", true);
+    submitButton.disabled = false;
+  }
+});
+
+const currencyForm = document.querySelector("#currency-settings-form");
+const currencySelect = currencyForm.elements.currencyCode;
+const exchangeRateInput = currencyForm.elements.exchangeRate;
+
+currencySelect.addEventListener("change", () => {
+  const isUah = currencySelect.value === "UAH";
+  exchangeRateInput.disabled = isUah;
+  if (isUah) exchangeRateInput.value = "1";
+  else if (currencySelect.value !== currencySettings.currencyCode) {
+    exchangeRateInput.value = "";
+  }
+});
+
+currencyForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitButton = currencyForm.querySelector("button[type='submit']");
+  submitButton.disabled = true;
+
+  try {
+    const result = await api("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        currencyCode: currencySelect.value,
+        exchangeRate: Number(exchangeRateInput.value)
+      })
+    });
+    currencySettings = result.settings;
+    showToast(result.message);
+    await refreshCatalogViews();
+    if (currentUser && currentUser.role === "READER") {
+      await loadReaderOrders();
+    } else if (currentUser && ["ADMIN", "CASHIER"].includes(currentUser.role)) {
+      await loadStaffOrders();
+      await Promise.all([loadStaffSales(), loadCashierBooks()]);
+    }
+  } catch (error) {
+    showToast(error.message || "Не вдалося оновити валюту.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+async function initializeLibrary() {
+  updateUserInterface();
+  updateCartBadge();
+  try {
+    currencySettings = await api("/api/settings");
+    currencySelect.value = currencySettings.currencyCode;
+    exchangeRateInput.value = String(currencySettings.exchangeRate);
+    exchangeRateInput.disabled = currencySettings.currencyCode === "UAH";
+    await loadBooks();
+    if (currentUser && currentUser.role === "READER") {
+      await loadReaderOrders();
+    } else if (currentUser && ["ADMIN", "CASHIER"].includes(currentUser.role)) {
+      await Promise.all([
+        loadStaffOrders(),
+        loadStaffSales(),
+        loadCashierBooks()
+      ]);
+    }
+  } catch (error) {
+    showCatalogNotice(error.message || "Не вдалося завантажити налаштування бібліотеки.");
+  }
+}
+
+initializeLibrary();
