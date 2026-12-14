@@ -353,6 +353,7 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
   for (const [index, book] of books.entries()) {
     const card = document.createElement("article");
     card.className = "book-card";
+    card.style.setProperty("--card-index", String(index));
 
     const cover = document.createElement("div");
     cover.className = "book-cover";
@@ -891,6 +892,7 @@ async function loadBooks() {
   const search = document.querySelector("#search-input").value.trim();
   const genre = document.querySelector("#genre-filter").value;
   const availability = document.querySelector("#availability-filter").value;
+  const sortBy = document.querySelector("#sort-filter").value;
   if (search) params.set("search", search);
   if (genre) params.set("genre", genre);
   if (availability) params.set("availability", availability);
@@ -901,7 +903,14 @@ async function loadBooks() {
     const query = params.toString();
     const result = await api(`/api/books${query ? `?${query}` : ""}`);
     if (requestId !== catalogRequestId) return;
-    const books = result.books;
+    const sorters = {
+      title: (a, b) => a.title.localeCompare(b.title, "uk"),
+      newest: (a, b) => Number(b.publishYear) - Number(a.publishYear) || a.title.localeCompare(b.title, "uk"),
+      "price-asc": (a, b) => Number(a.price) - Number(b.price) || a.title.localeCompare(b.title, "uk"),
+      "price-desc": (a, b) => Number(b.price) - Number(a.price) || a.title.localeCompare(b.title, "uk"),
+      rating: (a, b) => Number(b.averageRating || 0) - Number(a.averageRating || 0) || a.title.localeCompare(b.title, "uk")
+    };
+    const books = [...result.books].sort(sorters[sortBy] || sorters.title);
     if (!search && !genre && !availability) {
       knownGenres = null;
       updateGenreOptions(books);
@@ -1643,6 +1652,7 @@ document.querySelector("#search-input").addEventListener("input", () => {
 });
 document.querySelector("#genre-filter").addEventListener("change", loadBooks);
 document.querySelector("#availability-filter").addEventListener("change", loadBooks);
+document.querySelector("#sort-filter").addEventListener("change", loadBooks);
 
 document.querySelectorAll("[data-loan-filter]").forEach((button) => {
   button.addEventListener("click", () => {

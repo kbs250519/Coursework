@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f6f7f4">
+    <meta name="theme-color" content="#f6f3ed">
     <meta name="description" content="Купуйте книги, оформлюйте бронювання та керуйте читацьким профілем.">
     <title>Читальня — книжковий магазин і бібліотека</title>
     <link rel="stylesheet" href="styles.css">
@@ -57,11 +57,9 @@
             </span>
           </button>
         </div>
-        <div class="hero-decoration" aria-hidden="true">
-          <div class="book-stack book-stack-one"></div>
-          <div class="book-stack book-stack-two"></div>
-          <div class="book-stack book-stack-three"></div>
-          <span class="decoration-leaf">✳</span>
+        <div class="hero-art" aria-hidden="true">
+          <img src="images/hero-library.svg" alt="">
+          <span class="hero-art-note"><strong>Ваш наступний розділ</strong><small>Починається тут</small></span>
         </div>
       </section>
 
@@ -75,16 +73,27 @@
         </div>
 
         <div class="filters">
-          <label for="genre-filter">Жанр</label>
-          <select id="genre-filter">
-            <option value="">Усі жанри</option>
-          </select>
-          <label for="availability-filter">Наявність</label>
-          <select id="availability-filter">
-            <option value="">Будь-який статус</option>
-            <option value="available">В наявності</option>
-            <option value="unavailable">Немає в наявності</option>
-          </select>
+          <label class="filter-field" for="genre-filter">Жанр
+            <select id="genre-filter">
+              <option value="">Усі жанри</option>
+            </select>
+          </label>
+          <label class="filter-field" for="availability-filter">Наявність
+            <select id="availability-filter">
+              <option value="">Будь-який статус</option>
+              <option value="available">В наявності</option>
+              <option value="unavailable">Немає в наявності</option>
+            </select>
+          </label>
+          <label class="filter-field" for="sort-filter">Сортування
+            <select id="sort-filter">
+              <option value="title">За назвою</option>
+              <option value="newest">Спочатку новіші</option>
+              <option value="price-asc">Ціна: від дешевших</option>
+              <option value="price-desc">Ціна: від дорожчих</option>
+              <option value="rating">За рейтингом</option>
+            </select>
+          </label>
         </div>
 
         <div id="notice" class="notice" role="status" hidden></div>
