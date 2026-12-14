@@ -302,6 +302,9 @@
             <label class="full-width">Опис
               <textarea name="description" rows="3" maxlength="2000" required></textarea>
             </label>
+            <label class="full-width">Ознайомчий фрагмент (необов’язково)
+              <textarea name="previewText" rows="5" maxlength="6000"></textarea>
+            </label>
             <button class="button button-primary full-width" type="submit">Додати до каталогу</button>
           </form>
           <form id="create-staff-form" class="panel-card form-grid">
@@ -396,6 +399,41 @@
             <button id="book-dialog-reserve" class="button button-quiet" type="button">Забронювати</button>
           </div>
         </div>
+      </div>
+    </dialog>
+
+    <dialog id="preview-reader-dialog" class="preview-dialog reader-theme-light" aria-labelledby="preview-reader-title">
+      <header class="reader-header">
+        <div>
+          <p class="eyebrow">Ознайомчий фрагмент</p>
+          <h2 id="preview-reader-title"></h2>
+          <p id="preview-reader-author" class="muted-text"></p>
+        </div>
+        <button id="close-preview-reader" class="icon-button" type="button" aria-label="Закрити читалку">×</button>
+      </header>
+      <div class="reader-toolbar">
+        <div class="reader-font-controls" aria-label="Розмір шрифту">
+          <button id="reader-font-decrease" class="button button-quiet" type="button" aria-label="Зменшити розмір шрифту">A−</button>
+          <span id="reader-font-size">18 px</span>
+          <button id="reader-font-increase" class="button button-quiet" type="button" aria-label="Збільшити розмір шрифту">A+</button>
+        </div>
+        <div class="reader-themes" role="group" aria-label="Тема читалки">
+          <button class="button button-quiet" type="button" data-reader-theme="light" aria-pressed="true">Світла</button>
+          <button class="button button-quiet" type="button" data-reader-theme="sepia" aria-pressed="false">Сепія</button>
+          <button class="button button-quiet" type="button" data-reader-theme="dark" aria-pressed="false">Темна</button>
+        </div>
+      </div>
+      <div class="reader-progress">
+        <progress id="reader-progress" max="100" value="0" aria-label="Прогрес читання"></progress>
+        <span id="reader-progress-label">0%</span>
+      </div>
+      <div id="reader-scroll" class="reader-scroll" tabindex="0">
+        <article id="reader-content" class="reader-content"></article>
+        <div class="reader-fade" aria-hidden="true"></div>
+        <footer class="reader-cta">
+          <p>Це лише ознайомчий фрагмент. Продовжуйте читання з повною версією книги.</p>
+          <button id="preview-purchase-button" class="button button-primary" type="button">Перейти до покупки</button>
+        </footer>
       </div>
     </dialog>
 

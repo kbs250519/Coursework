@@ -10,6 +10,10 @@ let activeLoanFilter = "RESERVED";
 let toastTimer;
 let knownGenres = null;
 let selectedBook = null;
+let previewBook = null;
+let previewRequestId = 0;
+let previewFontSize = 18;
+let previewTheme = "light";
 let currencySettings = { currencyCode: "UAH", exchangeRate: 1 };
 let searchTimer;
 let catalogRequestId = 0;
@@ -432,6 +436,15 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
     detailsButton.addEventListener("click", () => openBookDialog(book, index));
     actions.append(detailsButton);
 
+    if (book.hasPreview) {
+      const previewButton = document.createElement("button");
+      previewButton.type = "button";
+      previewButton.className = "button button-quiet";
+      previewButton.textContent = "Читати фрагмент";
+      previewButton.addEventListener("click", () => openBookPreview(book));
+      actions.append(previewButton);
+    }
+
     if (!currentUser || currentUser.role === "READER") {
       const buyButton = document.createElement("button");
       buyButton.type = "button";
@@ -516,6 +529,73 @@ function openBookDialog(book, index) {
   addButton.textContent = currentUser ? "Додати до кошика" : "Увійти для покупки";
   reserveButton.textContent = currentUser ? "Забронювати" : "Увійти для бронювання";
   dialog.showModal();
+}
+
+function updateReaderProgress() {
+  const scroll = document.querySelector("#reader-scroll");
+  const maxScroll = scroll.scrollHeight - scroll.clientHeight;
+  const progress = maxScroll > 0
+    ? Math.round((scroll.scrollTop / maxScroll) * 100)
+    : 100;
+  document.querySelector("#reader-progress").value = progress;
+  document.querySelector("#reader-progress-label").textContent = `${progress}%`;
+}
+
+function renderReaderText(text) {
+  const content = document.querySelector("#reader-content");
+  content.replaceChildren();
+  const paragraphs = text.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  for (const paragraphText of paragraphs) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = paragraphText;
+    content.append(paragraph);
+  }
+}
+
+async function openBookPreview(book) {
+  previewBook = book;
+  const requestId = ++previewRequestId;
+  const dialog = document.querySelector("#preview-reader-dialog");
+  const scroll = document.querySelector("#reader-scroll");
+  document.querySelector("#preview-reader-title").textContent = book.title;
+  document.querySelector("#preview-reader-author").textContent = book.author;
+  document.querySelector("#reader-content").textContent = "Завантаження фрагмента…";
+  document.querySelector("#reader-content").style.fontSize = `${previewFontSize}px`;
+  document.querySelector("#reader-font-size").textContent = `${previewFontSize} px`;
+  dialog.classList.remove("reader-theme-light", "reader-theme-sepia", "reader-theme-dark");
+  dialog.classList.add(`reader-theme-${previewTheme}`);
+  document.querySelectorAll("[data-reader-theme]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.readerTheme === previewTheme));
+  });
+  const purchaseButton = document.querySelector("#preview-purchase-button");
+  purchaseButton.disabled = book.availableCopies < 1 ||
+    (currentUser !== null && currentUser.role !== "READER");
+  purchaseButton.textContent = book.availableCopies < 1
+    ? "Немає примірників"
+    : !currentUser
+      ? "Увійти для покупки"
+      : currentUser.role === "READER"
+        ? "Перейти до кошика"
+        : "Покупка доступна читачам";
+  scroll.scrollTop = 0;
+  document.querySelector("#reader-progress").value = 0;
+  document.querySelector("#reader-progress-label").textContent = "0%";
+  if (!dialog.open) dialog.showModal();
+
+  try {
+    const result = await api(`/api/books/${book.id}/preview`);
+    if (requestId !== previewRequestId || !dialog.open) return;
+    document.querySelector("#preview-reader-title").textContent = result.title;
+    document.querySelector("#preview-reader-author").textContent = result.author;
+    renderReaderText(result.previewText);
+    updateReaderProgress();
+  } catch (error) {
+    if (requestId === previewRequestId) {
+      document.querySelector("#reader-content").textContent =
+        "Не вдалося завантажити фрагмент. Спробуйте ще раз.";
+      showToast(error.message || "Не вдалося завантажити фрагмент.", true);
+    }
+  }
 }
 
 async function renderCart() {
@@ -1136,6 +1216,60 @@ document.querySelector("#book-dialog-reserve").addEventListener("click", () => {
   }
   if (currentUser.role === "READER") reserveBook(selectedBook.id);
   document.querySelector("#book-dialog").close();
+});
+
+document.querySelector("#close-preview-reader").addEventListener("click", () => {
+  document.querySelector("#preview-reader-dialog").close();
+});
+document.querySelector("#preview-reader-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.querySelector("#preview-reader-dialog").addEventListener("close", () => {
+  previewRequestId += 1;
+});
+document.querySelector("#reader-scroll").addEventListener("scroll", updateReaderProgress, { passive: true });
+document.querySelector("#reader-font-decrease").addEventListener("click", () => {
+  previewFontSize = Math.max(14, previewFontSize - 2);
+  document.querySelector("#reader-content").style.fontSize = `${previewFontSize}px`;
+  document.querySelector("#reader-font-size").textContent = `${previewFontSize} px`;
+  updateReaderProgress();
+});
+document.querySelector("#reader-font-increase").addEventListener("click", () => {
+  previewFontSize = Math.min(30, previewFontSize + 2);
+  document.querySelector("#reader-content").style.fontSize = `${previewFontSize}px`;
+  document.querySelector("#reader-font-size").textContent = `${previewFontSize} px`;
+  updateReaderProgress();
+});
+document.querySelectorAll("[data-reader-theme]").forEach((button) => {
+  button.addEventListener("click", () => {
+    previewTheme = button.dataset.readerTheme;
+    const dialog = document.querySelector("#preview-reader-dialog");
+    dialog.classList.remove("reader-theme-light", "reader-theme-sepia", "reader-theme-dark");
+    dialog.classList.add(`reader-theme-${previewTheme}`);
+    document.querySelectorAll("[data-reader-theme]").forEach((themeButton) => {
+      themeButton.setAttribute("aria-pressed", String(themeButton === button));
+    });
+  });
+});
+document.querySelector("#preview-purchase-button").addEventListener("click", () => {
+  if (!previewBook) return;
+  if (!currentUser) {
+    document.querySelector("#preview-reader-dialog").close();
+    openAuthDialog("login");
+    return;
+  }
+  if (currentUser.role !== "READER") {
+    showToast("Оформити покупку може лише читач.", true);
+    return;
+  }
+  if (previewBook.availableCopies < 1) {
+    showToast("Наразі немає доступних примірників.", true);
+    return;
+  }
+
+  addToCart(previewBook.id);
+  document.querySelector("#preview-reader-dialog").close();
+  setActiveView("cart-view");
 });
 
 document.querySelector("#auth-form").addEventListener("submit", async (event) => {
