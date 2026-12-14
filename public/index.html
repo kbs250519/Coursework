@@ -199,7 +199,7 @@
           <div class="section-heading">
             <div>
               <p class="eyebrow">Особистий кабінет</p>
-              <h2 id="reader-title">Мій профіль</h2>
+              <h2 id="reader-title">Мій кабінет читача</h2>
               <p id="profile-summary" class="muted-text"></p>
             </div>
           </div>
@@ -245,9 +245,9 @@
           </article>
         </section>
         <div class="staff-grid">
-          <div class="panel-card">
+          <div id="staff-loans-panel" class="panel-card">
             <h3>Бронювання та видачі</h3>
-            <p class="muted-text">Видайте заброньовану книгу або прийміть її повернення.</p>
+            <p class="muted-text">Видайте заброньовану книгу або підтвердьте запит на повернення.</p>
             <div id="staff-loans" class="loan-list"></div>
           </div>
           <div class="panel-card">
@@ -320,8 +320,7 @@
             </label>
             <label>Роль
               <select name="role" required>
-                <option value="CASHIER">Касир</option>
-                <option value="ADMIN">Адміністратор</option>
+                <option value="ADMIN">Бібліотекар</option>
               </select>
             </label>
             <button class="button button-primary full-width" type="submit">Створити профіль</button>
@@ -457,6 +456,11 @@
         </label>
         <button id="auth-submit" class="button button-primary" type="submit">Увійти</button>
       </form>
+      <p class="demo-credentials">
+        Демо-вхід для перевірки:<br>
+        Бібліотекар — <code>admin@library.local</code> / <code>Admin123!</code><br>
+        Читач — <code>reader@library.local</code> / <code>Reader123!</code>
+      </p>
       <p class="dialog-switch">
         <span id="switch-text">Ще не маєте профілю?</span>
         <button id="switch-auth-mode" class="text-button" type="button">Зареєструватися</button>

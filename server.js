@@ -145,11 +145,13 @@ async function createTables() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       userId INTEGER NOT NULL,
       bookId INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURNED')),
+      status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURN_REQUESTED', 'RETURNED')),
       reservedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       returnedAt TEXT,
       issuedAt TEXT,
       dueAt TEXT,
+      returnRequestedAt TEXT,
+      extensionCount INTEGER NOT NULL DEFAULT 0 CHECK (extensionCount >= 0),
       FOREIGN KEY (userId) REFERENCES users(id),
       FOREIGN KEY (bookId) REFERENCES books(id)
     );
@@ -223,10 +225,20 @@ async function createTables() {
   const loanColumns = await db.all("PRAGMA table_info(loans)");
   const loanColumnNames = loanColumns.map((column) => column.name);
   if (
-    !loanSchema.sql.includes("'BORROWED'") ||
+    !loanSchema.sql.includes("'RETURN_REQUESTED'") ||
     !loanColumnNames.includes("issuedAt") ||
-    !loanColumnNames.includes("dueAt")
+    !loanColumnNames.includes("dueAt") ||
+    !loanColumnNames.includes("returnRequestedAt") ||
+    !loanColumnNames.includes("extensionCount")
   ) {
+    const loanSource = {
+      reservedAt: loanColumnNames.includes("reservedAt") ? "reservedAt" : "CURRENT_TIMESTAMP",
+      returnedAt: loanColumnNames.includes("returnedAt") ? "returnedAt" : "NULL",
+      issuedAt: loanColumnNames.includes("issuedAt") ? "issuedAt" : "NULL",
+      dueAt: loanColumnNames.includes("dueAt") ? "dueAt" : "NULL",
+      returnRequestedAt: loanColumnNames.includes("returnRequestedAt") ? "returnRequestedAt" : "NULL",
+      extensionCount: loanColumnNames.includes("extensionCount") ? "extensionCount" : "0"
+    };
     await db.exec("PRAGMA foreign_keys = OFF");
     try {
       await db.exec("BEGIN IMMEDIATE");
@@ -235,17 +247,24 @@ async function createTables() {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           userId INTEGER NOT NULL,
           bookId INTEGER NOT NULL,
-          status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURNED')),
+          status TEXT NOT NULL CHECK (status IN ('RESERVED', 'BORROWED', 'RETURN_REQUESTED', 'RETURNED')),
           reservedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
           returnedAt TEXT,
           issuedAt TEXT,
           dueAt TEXT,
+          returnRequestedAt TEXT,
+          extensionCount INTEGER NOT NULL DEFAULT 0 CHECK (extensionCount >= 0),
           FOREIGN KEY (userId) REFERENCES users(id),
           FOREIGN KEY (bookId) REFERENCES books(id)
         );
 
-        INSERT INTO loans_new (id, userId, bookId, status, reservedAt, returnedAt)
-        SELECT id, userId, bookId, status, reservedAt, returnedAt
+        INSERT INTO loans_new (
+          id, userId, bookId, status, reservedAt, returnedAt, issuedAt, dueAt,
+          returnRequestedAt, extensionCount
+        )
+        SELECT id, userId, bookId, status, ${loanSource.reservedAt}, ${loanSource.returnedAt},
+               ${loanSource.issuedAt}, ${loanSource.dueAt},
+               ${loanSource.returnRequestedAt}, ${loanSource.extensionCount}
         FROM loans;
 
         DROP TABLE loans;
@@ -334,7 +353,6 @@ async function addSeedData() {
   const userCount = await db.get("SELECT COUNT(*) AS count FROM users");
   if (userCount.count === 0) {
     const adminPassword = await hashPassword("Admin123!");
-    const cashierPassword = await hashPassword("Cashier123!");
     const readerPassword = await hashPassword("Reader123!");
 
     await db.run(
@@ -343,13 +361,6 @@ async function addSeedData() {
       "admin@library.local",
       adminPassword,
       "ADMIN"
-    );
-    await db.run(
-      "INSERT INTO users (fullName, email, passwordHash, role) VALUES (?, ?, ?, ?)",
-      "Касир бібліотеки",
-      "cashier@library.local",
-      cashierPassword,
-      "CASHIER"
     );
     await db.run(
       "INSERT INTO users (fullName, email, passwordHash, role) VALUES (?, ?, ?, ?)",
@@ -557,9 +568,9 @@ app.post(
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       email.length > 254 ||
       password.length < 8 || password.length > 128 ||
-      !["ADMIN", "CASHIER"].includes(role)
+      role !== "ADMIN"
     ) {
-      throw new HttpError(400, "Перевірте ім’я, електронну адресу, пароль і роль працівника.");
+      throw new HttpError(400, "Перевірте ім’я, електронну адресу, пароль і роль бібліотекаря.");
     }
 
     const passwordHash = await hashPassword(password);
@@ -1001,7 +1012,7 @@ app.post(
 app.post(
   "/api/books/:id/issue",
   authenticate,
-  requireRole("ADMIN", "CASHIER"),
+  requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
     if (!Number.isInteger(req.body.loanId) || req.body.loanId < 1) {
       throw new HttpError(400, "Вкажіть коректне бронювання для видачі.");
@@ -1052,7 +1063,7 @@ app.post(
 app.post(
   "/api/books/:id/return",
   authenticate,
-  requireRole("ADMIN", "CASHIER"),
+  requireRole("ADMIN"),
   asyncRoute(async (req, res) => {
     if (req.body.loanId !== undefined && (!Number.isInteger(req.body.loanId) || req.body.loanId < 1)) {
       throw new HttpError(400, "Вкажіть коректне бронювання або видачу для повернення.");
@@ -1065,12 +1076,12 @@ app.post(
 
       const loan = req.body.loanId
         ? await db.get(
-            "SELECT * FROM loans WHERE id = ? AND bookId = ? AND status IN ('RESERVED', 'BORROWED')",
+          "SELECT * FROM loans WHERE id = ? AND bookId = ? AND status IN ('RESERVED', 'BORROWED', 'RETURN_REQUESTED')",
             req.body.loanId,
             req.params.id
           )
         : await db.get(
-            "SELECT * FROM loans WHERE bookId = ? AND status IN ('RESERVED', 'BORROWED') ORDER BY reservedAt LIMIT 1",
+          "SELECT * FROM loans WHERE bookId = ? AND status IN ('RESERVED', 'BORROWED', 'RETURN_REQUESTED') ORDER BY reservedAt LIMIT 1",
             req.params.id
           );
       if (!loan) throw new HttpError(404, "Активну видачу або бронювання цієї книги не знайдено.");
@@ -1087,12 +1098,77 @@ app.post(
       await db.exec("COMMIT");
       transactionStarted = false;
       res.json({
-        message: loan.status === "RESERVED" ? "Бронювання скасовано." : "Повернення книги прийнято."
+        message: loan.status === "RESERVED" ? "Бронювання скасовано." : "Повернення книги підтверджено."
       });
     } catch (error) {
       if (transactionStarted) await db.exec("ROLLBACK");
       throw error;
     }
+  })
+);
+
+app.post(
+  "/api/my-books/:loanId/return-request",
+  authenticate,
+  requireRole("READER"),
+  asyncRoute(async (req, res) => {
+    const loanId = Number(req.params.loanId);
+    if (!Number.isSafeInteger(loanId) || loanId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер видачі.");
+    }
+
+    const result = await db.run(
+      `UPDATE loans
+       SET status = 'RETURN_REQUESTED', returnRequestedAt = CURRENT_TIMESTAMP
+       WHERE id = ? AND userId = ? AND status = 'BORROWED'`,
+      loanId,
+      req.user.id
+    );
+    if (result.changes !== 1) {
+      throw new HttpError(409, "Повернути можна лише книгу, яка зараз у вас на руках.");
+    }
+    res.json({ message: "Запит на повернення надіслано бібліотекарю." });
+  })
+);
+
+app.post(
+  "/api/my-books/:loanId/extend",
+  authenticate,
+  requireRole("READER"),
+  asyncRoute(async (req, res) => {
+    const loanId = Number(req.params.loanId);
+    if (!Number.isSafeInteger(loanId) || loanId < 1) {
+      throw new HttpError(400, "Вкажіть коректний номер видачі.");
+    }
+
+    const loan = await db.get(
+      "SELECT dueAt, extensionCount FROM loans WHERE id = ? AND userId = ? AND status = 'BORROWED'",
+      loanId,
+      req.user.id
+    );
+    if (!loan) throw new HttpError(404, "Активну видачу не знайдено.");
+    if (!loan.dueAt || loan.extensionCount > 0) {
+      throw new HttpError(409, "Строк цієї видачі вже не можна продовжити.");
+    }
+    const overdue = await db.get("SELECT date(?) < date('now') AS isOverdue", loan.dueAt);
+    if (overdue.isOverdue) {
+      throw new HttpError(409, "Прострочену книгу не можна продовжити. Поверніть її бібліотекарю.");
+    }
+
+    const result = await db.run(
+      `UPDATE loans
+       SET dueAt = datetime(dueAt, '+14 days'), extensionCount = extensionCount + 1
+       WHERE id = ? AND userId = ? AND status = 'BORROWED'
+         AND extensionCount = 0 AND date(dueAt) >= date('now')`,
+      loanId,
+      req.user.id
+    );
+    if (result.changes !== 1) {
+      throw new HttpError(409, "Цю видачу вже було змінено. Оновіть сторінку та спробуйте ще раз.");
+    }
+
+    const updatedLoan = await db.get("SELECT dueAt FROM loans WHERE id = ?", loanId);
+    res.json({ message: "Строк повернення продовжено на 14 днів.", loan: updatedLoan });
   })
 );
 
@@ -1108,6 +1184,7 @@ app.get(
     const loans = await db.all(
       `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
               loans.issuedAt, loans.dueAt, loans.returnedAt,
+              loans.returnRequestedAt, loans.extensionCount,
               books.id AS bookId, books.title, books.author, books.genre,
               books.coverUrl, books.isbn
        FROM loans
@@ -1142,13 +1219,13 @@ app.get(
   asyncRoute(async (_req, res) => {
     const loans = await db.all(
       `SELECT loans.id AS loanId, loans.status, loans.reservedAt,
-              loans.issuedAt, loans.dueAt,
+              loans.issuedAt, loans.dueAt, loans.returnRequestedAt,
               users.fullName, users.email,
               books.id AS bookId, books.title, books.author, books.isbn
        FROM loans
        JOIN users ON users.id = loans.userId
        JOIN books ON books.id = loans.bookId
-       WHERE loans.status IN ('RESERVED', 'BORROWED')
+       WHERE loans.status IN ('RESERVED', 'BORROWED', 'RETURN_REQUESTED')
        ORDER BY loans.reservedAt`
     );
     res.json({ loans });
@@ -1163,9 +1240,9 @@ app.get(
     const statistics = await db.get(
       `SELECT
          COALESCE(SUM(CASE WHEN isActive = 1 THEN totalCopies ELSE 0 END), 0) AS totalBooks,
-         (SELECT COUNT(*) FROM loans WHERE status = 'BORROWED') AS booksOnLoan,
+         (SELECT COUNT(*) FROM loans WHERE status IN ('BORROWED', 'RETURN_REQUESTED')) AS booksOnLoan,
          (SELECT COUNT(*) FROM loans
-          WHERE status = 'BORROWED' AND dueAt < datetime('now')) AS overdueReturns
+          WHERE status IN ('BORROWED', 'RETURN_REQUESTED') AND dueAt < datetime('now')) AS overdueReturns
        FROM books`
     );
     res.json({ statistics });
@@ -1456,7 +1533,7 @@ async function startServer() {
 
   app.listen(PORT, () => {
     console.log(`Сервер запущено: ${siteUrl}`);
-    console.log("Демо-профілі нової бази: admin@library.local / Admin123!, cashier@library.local / Cashier123!, reader@library.local / Reader123!");
+    console.log("Демо-профілі нової бази: admin@library.local / Admin123!, reader@library.local / Reader123!");
     openBrowser();
   });
 }
