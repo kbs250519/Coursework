@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f6f3ed">
     <meta name="description" content="Купуйте книги, оформлюйте бронювання та керуйте читацьким профілем.">
+    <meta name="wordpress-api-base" content="http://localhost:8080">
     <title>Читальня — книжковий магазин і бібліотека</title>
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
@@ -98,6 +99,17 @@
 
         <div id="notice" class="notice" role="status" hidden></div>
         <div id="book-grid" class="book-grid" aria-live="polite"></div>
+      </section>
+
+      <section class="news-section" aria-labelledby="library-news-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">З життя бібліотеки</p>
+            <h2 id="library-news-title">Новини та події бібліотеки</h2>
+          </div>
+        </div>
+        <p id="library-news-status" class="news-status" role="status" aria-live="polite">Завантажуємо новини…</p>
+        <div id="library-news-grid" class="news-grid"></div>
       </section>
       </div>
 

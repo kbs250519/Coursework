@@ -1,0 +1,62 @@
+.library-sync-catalog {
+  --library-sync-ink: #1b3029;
+  --library-sync-green: #28614b;
+  --library-sync-muted: #738079;
+  color: var(--library-sync-ink);
+  font-family: inherit;
+}
+
+.library-sync-catalog h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.library-sync-status {
+  color: var(--library-sync-muted);
+  font-size: 0.9rem;
+}
+
+.library-sync-status.is-error,
+.library-sync-error {
+  color: #8d3926;
+}
+
+.library-sync-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 1rem;
+}
+
+.library-sync-book {
+  padding: 1.1rem;
+  border: 1px solid rgba(27, 48, 41, 0.12);
+  border-radius: 1rem;
+  background: #fffefa;
+  box-shadow: 0 8px 24px rgba(27, 48, 41, 0.06);
+}
+
+.library-sync-book h3 {
+  margin: 0 0 0.5rem;
+  color: var(--library-sync-ink);
+  font-size: 1.1rem;
+}
+
+.library-sync-book p {
+  margin: 0.35rem 0;
+}
+
+.library-sync-genre {
+  color: var(--library-sync-muted);
+  font-size: 0.85rem;
+}
+
+.library-sync-stock {
+  margin-top: 0.8rem !important;
+  color: var(--library-sync-green);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.library-sync-stock.is-unavailable {
+  color: #8d3926;
+}

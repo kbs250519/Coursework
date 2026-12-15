@@ -939,6 +939,140 @@ async function loadNewArrivals() {
   }
 }
 
+function plainTextFromHtml(value) {
+  const documentFragment = new DOMParser().parseFromString(value || "", "text/html");
+  return documentFragment.body.textContent.trim().replace(/\s+/g, " ");
+}
+
+function createNewsCard({ title, excerpt, date, category, imageUrl, url }) {
+  const card = document.createElement("article");
+  card.className = "news-card";
+
+  const media = document.createElement("div");
+  media.className = "news-card-media";
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.src = imageUrl;
+    image.alt = "";
+    image.loading = "lazy";
+    image.addEventListener("error", () => media.remove(), { once: true });
+    media.append(image);
+  } else {
+    const placeholder = document.createElement("span");
+    placeholder.className = "news-card-placeholder";
+    placeholder.textContent = category || "Бібліотека";
+    media.append(placeholder);
+  }
+  card.append(media);
+
+  const content = document.createElement("div");
+  content.className = "news-card-content";
+  const metadata = document.createElement("p");
+  metadata.className = "news-card-meta";
+  metadata.textContent = [category, date].filter(Boolean).join(" · ");
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const summary = document.createElement("p");
+  summary.className = "news-card-summary";
+  summary.textContent = excerpt;
+  content.append(metadata, heading, summary);
+
+  if (url) {
+    const link = document.createElement("a");
+    link.className = "news-card-link";
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Читати далі";
+    content.append(link);
+  }
+
+  card.append(content);
+  return card;
+}
+
+function formatNewsDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat("uk-UA", { dateStyle: "medium" }).format(date);
+}
+
+function getSafeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+const demoLibraryNews = [
+  {
+    title: "Зустріч читацького клубу",
+    excerpt: "Приєднуйтеся до розмови про улюблені книжки та відкрийте для себе нових авторів.",
+    category: "Подія"
+  },
+  {
+    title: "Тиждень обміну книжками",
+    excerpt: "Приносьте прочитані видання, знаходьте цікаві історії та діліться читацькими порадами.",
+    category: "Оголошення"
+  },
+  {
+    title: "Нова добірка в каталозі",
+    excerpt: "Перегляньте свіжі надходження й оберіть наступну книжку для читання.",
+    category: "Новини"
+  }
+];
+
+async function loadLibraryNews() {
+  const grid = document.querySelector("#library-news-grid");
+  const status = document.querySelector("#library-news-status");
+  grid.replaceChildren(...demoLibraryNews.map(createNewsCard));
+  status.textContent = "Показуємо демо-новини, перевіряємо WordPress…";
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 7000);
+  try {
+    const apiBase = document.querySelector('meta[name="wordpress-api-base"]').content.trim();
+    const postsUrl = new URL("/wp-json/wp/v2/posts", apiBase || window.location.origin);
+    postsUrl.searchParams.set("_embed", "1");
+    postsUrl.searchParams.set("per_page", "3");
+
+    const response = await fetch(postsUrl, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`WordPress responded with ${response.status}`);
+
+    const posts = await response.json();
+    if (!Array.isArray(posts) || posts.length === 0) {
+      throw new Error("WordPress returned no posts.");
+    }
+
+    const cards = posts.slice(0, 3).map((post) => {
+      const embeddedMedia = post._embedded?.["wp:featuredmedia"]?.[0]?.source_url;
+      const embeddedTerms = post._embedded?.["wp:term"]?.[0]?.[0]?.name;
+      return createNewsCard({
+        title: plainTextFromHtml(post.title?.rendered),
+        excerpt: plainTextFromHtml(post.excerpt?.rendered),
+        date: formatNewsDate(post.date),
+        category: plainTextFromHtml(embeddedTerms) || "Новина",
+        imageUrl: getSafeHttpUrl(embeddedMedia),
+        url: getSafeHttpUrl(post.link)
+      });
+    });
+    grid.replaceChildren(...cards);
+    status.hidden = true;
+  } catch {
+    grid.replaceChildren(...demoLibraryNews.map(createNewsCard));
+    status.textContent = "WordPress зараз недоступний — показано демо-новини.";
+    status.hidden = false;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 async function refreshCatalogViews() {
   await Promise.all([loadBooks(), loadNewArrivals()]);
 }
@@ -1825,3 +1959,4 @@ async function initializeLibrary() {
 }
 
 initializeLibrary();
+loadLibraryNews();
