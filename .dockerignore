@@ -1,0 +1,14 @@
+.git
+.gitignore
+node_modules
+npm-debug.log*
+*.log
+.env
+.env.*
+!.env.example
+library.db*
+*.sqlite
+*.sqlite3
+coverage
+.DS_Store
+Thumbs.db
