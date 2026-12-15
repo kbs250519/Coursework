@@ -1,0 +1,793 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Library Automation API",
+    "version": "1.0.0",
+    "description": "REST API системи автоматизації бібліотеки. Ролі: ADMIN, CASHIER та READER."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Поточний сервер бібліотеки"
+    }
+  ],
+  "tags": [
+    { "name": "Authentication", "description": "Реєстрація та авторизація" },
+    { "name": "Books", "description": "Каталог, фрагменти, відгуки та обране" },
+    { "name": "Library", "description": "Налаштування, видача та статистика" },
+    { "name": "Orders and sales", "description": "Замовлення читачів і касові операції" },
+    { "name": "Reader account", "description": "Книги й замовлення читача" }
+  ],
+  "paths": {
+    "/api/register": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Зареєструвати читача",
+        "operationId": "registerReader",
+        "requestBody": { "$ref": "#/components/requestBodies/Register" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/login": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Увійти до системи",
+        "operationId": "login",
+        "requestBody": { "$ref": "#/components/requestBodies/Credentials" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/staff": {
+      "post": {
+        "tags": ["Authentication"],
+        "summary": "Створити обліковий запис бібліотекаря або касира",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "createStaffAccount",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": { "$ref": "#/components/requestBodies/StaffAccount" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": ["Library"],
+        "summary": "Отримати валютні налаштування",
+        "operationId": "getSettings",
+        "responses": { "200": { "$ref": "#/components/responses/Ok" } }
+      },
+      "patch": {
+        "tags": ["Library"],
+        "summary": "Оновити валюту та курс обміну",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "updateSettings",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": { "$ref": "#/components/requestBodies/Settings" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/books": {
+      "get": {
+        "tags": ["Books"],
+        "summary": "Переглянути та відфільтрувати каталог книг",
+        "operationId": "listBooks",
+        "parameters": [
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Пошук за назвою, автором, жанром або ISBN" },
+          { "name": "genre", "in": "query", "schema": { "type": "string" } },
+          { "name": "availability", "in": "query", "schema": { "type": "string", "enum": ["available", "unavailable"] } }
+        ],
+        "responses": { "200": { "$ref": "#/components/responses/Ok" } }
+      },
+      "post": {
+        "tags": ["Books"],
+        "summary": "Додати книгу до каталогу",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "createBook",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": { "$ref": "#/components/requestBodies/Book" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/books/{id}/preview": {
+      "get": {
+        "tags": ["Books"],
+        "summary": "Отримати фрагмент книги",
+        "operationId": "getBookPreview",
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/books/{id}/reviews": {
+      "get": {
+        "tags": ["Books"],
+        "summary": "Переглянути відгуки книги",
+        "operationId": "listBookReviews",
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "post": {
+        "tags": ["Books"],
+        "summary": "Залишити оцінку та відгук",
+        "description": "Доступно автентифікованим користувачам.",
+        "operationId": "createBookReview",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/Review" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/my-favorites": {
+      "get": {
+        "tags": ["Reader account"],
+        "summary": "Отримати обране читача",
+        "operationId": "listMyFavorites",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/books/{id}/favorite": {
+      "post": {
+        "tags": ["Books"],
+        "summary": "Додати книгу до обраного",
+        "operationId": "addFavorite",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Books"],
+        "summary": "Вилучити книгу з обраного",
+        "operationId": "removeFavorite",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/books/{id}/price": {
+      "patch": {
+        "tags": ["Books"],
+        "summary": "Змінити ціну книги",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "updateBookPrice",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/Price" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/books/{id}/stock": {
+      "patch": {
+        "tags": ["Books"],
+        "summary": "Оновити кількість примірників книги",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "updateBookStock",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/Stock" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/books/{id}": {
+      "delete": {
+        "tags": ["Books"],
+        "summary": "Вилучити книгу з каталогу",
+        "description": "Доступно лише ADMIN; історичні записи зберігаються.",
+        "operationId": "deleteBook",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/orders": {
+      "get": {
+        "tags": ["Orders and sales"],
+        "summary": "Переглянути замовлення в очікуванні",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "listPendingOrders",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Orders and sales"],
+        "summary": "Створити замовлення читача",
+        "operationId": "createOrder",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": { "$ref": "#/components/requestBodies/Items" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/books/{id}/reserve": {
+      "post": {
+        "tags": ["Library"],
+        "summary": "Забронювати доступний примірник",
+        "operationId": "reserveBook",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/books/{id}/issue": {
+      "post": {
+        "tags": ["Library"],
+        "summary": "Оформити видачу книги",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "issueBook",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/Issue" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/books/{id}/return": {
+      "post": {
+        "tags": ["Library"],
+        "summary": "Підтвердити повернення книги",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "returnBook",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BookId" }],
+        "requestBody": { "$ref": "#/components/requestBodies/LoanId" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/my-books/{loanId}/return-request": {
+      "post": {
+        "tags": ["Reader account"],
+        "summary": "Подати запит на повернення книги",
+        "operationId": "requestBookReturn",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/LoanPathId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/my-books/{loanId}/extend": {
+      "post": {
+        "tags": ["Reader account"],
+        "summary": "Продовжити термін користування книгою",
+        "operationId": "extendLoan",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/LoanPathId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/my-books/{userId}": {
+      "get": {
+        "tags": ["Reader account"],
+        "summary": "Переглянути позики користувача",
+        "description": "Читач може переглядати власні позики; ADMIN та CASHIER можуть переглядати записи користувачів.",
+        "operationId": "listUserLoans",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UserId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/my-orders": {
+      "get": {
+        "tags": ["Reader account"],
+        "summary": "Переглянути власні замовлення",
+        "operationId": "listMyOrders",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/loans": {
+      "get": {
+        "tags": ["Library"],
+        "summary": "Переглянути всі позики та запити на повернення",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "listLoans",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/reports/loans.csv": {
+      "get": {
+        "tags": ["Library"],
+        "summary": "Завантажити CSV-звіт про видачі та штрафи",
+        "description": "Доступно лише ADMIN. Файл кодується у UTF-8 з BOM.",
+        "operationId": "downloadLoansReport",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "CSV-звіт",
+            "content": { "text/csv": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/loans/statistics": {
+      "get": {
+        "tags": ["Library"],
+        "summary": "Отримати статистику бібліотеки",
+        "description": "Доступно лише ADMIN.",
+        "operationId": "getLoanStatistics",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/sales": {
+      "get": {
+        "tags": ["Orders and sales"],
+        "summary": "Переглянути останні продажі",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "listSales",
+        "security": [{ "BearerAuth": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Orders and sales"],
+        "summary": "Зареєструвати касовий продаж",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "createSale",
+        "security": [{ "BearerAuth": [] }],
+        "requestBody": { "$ref": "#/components/requestBodies/Items" },
+        "responses": {
+          "201": { "$ref": "#/components/responses/Created" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/orders/{id}/complete": {
+      "post": {
+        "tags": ["Orders and sales"],
+        "summary": "Підтвердити оплату та завершити замовлення",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "completeOrder",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/OrderId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    },
+    "/api/orders/{id}/cancel": {
+      "post": {
+        "tags": ["Orders and sales"],
+        "summary": "Скасувати замовлення та повернути примірники",
+        "description": "Доступно ADMIN та CASHIER.",
+        "operationId": "cancelOrder",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/OrderId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Ok" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque",
+        "description": "Токен, отриманий через POST /api/login"
+      }
+    },
+    "parameters": {
+      "BookId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "integer", "minimum": 1 },
+        "description": "Ідентифікатор книги"
+      },
+      "LoanPathId": {
+        "name": "loanId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "integer", "minimum": 1 }
+      },
+      "UserId": {
+        "name": "userId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "integer", "minimum": 1 }
+      },
+      "OrderId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "integer", "minimum": 1 },
+        "description": "Ідентифікатор замовлення"
+      }
+    },
+    "requestBodies": {
+      "Register": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["fullName", "email", "password"],
+              "properties": {
+                "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+                "email": { "type": "string", "format": "email", "maxLength": 254 },
+                "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+              }
+            }
+          }
+        }
+      },
+      "Credentials": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["email", "password"],
+              "properties": {
+                "email": { "type": "string", "format": "email" },
+                "password": { "type": "string", "maxLength": 128 }
+              }
+            }
+          }
+        }
+      },
+      "StaffAccount": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["fullName", "email", "password", "role"],
+              "properties": {
+                "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+                "email": { "type": "string", "format": "email" },
+                "password": { "type": "string", "minLength": 8 },
+                "role": { "type": "string", "enum": ["CASHIER", "ADMIN"] }
+              }
+            }
+          }
+        }
+      },
+      "Settings": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "currencyCode": { "type": "string", "minLength": 3, "maxLength": 3 },
+                "exchangeRate": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          }
+        }
+      },
+      "Book": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["title", "author", "genre", "isbn", "price", "totalCopies"],
+              "properties": {
+                "title": { "type": "string", "maxLength": 200 },
+                "author": { "type": "string", "maxLength": 160 },
+                "genre": { "type": "string", "maxLength": 80 },
+                "isbn": { "type": "string", "maxLength": 20 },
+                "description": { "type": "string", "maxLength": 2000 },
+                "previewText": { "type": "string", "maxLength": 6000 },
+                "coverUrl": { "type": "string", "format": "uri" },
+                "price": { "type": "number", "minimum": 0 },
+                "totalCopies": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      },
+      "Review": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["rating"],
+              "properties": {
+                "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+                "reviewText": { "type": "string", "maxLength": 1000 }
+              }
+            }
+          }
+        }
+      },
+      "Price": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["price"],
+              "properties": { "price": { "type": "number", "minimum": 0 } }
+            }
+          }
+        }
+      },
+      "Stock": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["totalCopies"],
+              "properties": { "totalCopies": { "type": "integer", "minimum": 0 } }
+            }
+          }
+        }
+      },
+      "Items": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["items"],
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "required": ["bookId", "quantity"],
+                    "properties": {
+                      "bookId": { "type": "integer", "minimum": 1 },
+                      "quantity": { "type": "integer", "minimum": 1, "maximum": 99 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Issue": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["loanId"],
+              "properties": { "loanId": { "type": "integer", "minimum": 1 } }
+            }
+          }
+        }
+      },
+      "LoanId": {
+        "required": false,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": { "loanId": { "type": "integer", "minimum": 1 } }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Ok": {
+        "description": "Запит успішно виконано",
+        "content": {
+          "application/json": {
+            "schema": { "type": "object", "additionalProperties": true }
+          }
+        }
+      },
+      "Created": {
+        "description": "Ресурс створено",
+        "content": {
+          "application/json": {
+            "schema": { "type": "object", "additionalProperties": true }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "Некоректні або неповні дані",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Unauthorized": {
+        "description": "Необхідна автентифікація",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Forbidden": {
+        "description": "Недостатньо прав для операції",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "Ресурс не знайдено",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "Conflict": {
+        "description": "Операція конфліктує з наявним станом або залишком",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": { "message": { "type": "string" } },
+        "required": ["message"]
+      },
+      "Book": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "title": { "type": "string" },
+          "author": { "type": "string" },
+          "genre": { "type": "string" },
+          "isbn": { "type": "string" },
+          "price": { "type": "number" },
+          "totalCopies": { "type": "integer" },
+          "availableCopies": { "type": "integer" },
+          "averageRating": { "type": "number", "nullable": true },
+          "reviewCount": { "type": "integer" },
+          "previewText": { "type": "string", "maxLength": 6000 }
+        }
+      },
+      "Loan": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "userId": { "type": "integer" },
+          "bookId": { "type": "integer" },
+          "status": { "type": "string", "enum": ["BORROWED", "RESERVED", "RETURN_REQUESTED", "RETURNED"] },
+          "issuedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "dueAt": { "type": "string", "format": "date-time", "nullable": true },
+          "returnedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "overdueDays": { "type": "integer" },
+          "fineAmount": { "type": "number" }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "reviewText": { "type": "string" }
+        }
+      }
+    }
+  }
+}

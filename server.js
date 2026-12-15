@@ -8,8 +8,10 @@ const {
 } = require("node:crypto");
 const express = require("express");
 const cors = require("cors");
+const swaggerUi = require("swagger-ui-express");
 const sqlite3 = require("sqlite3");
 const { open } = require("sqlite");
+const openApiSpec = require("./docs/openapi.json");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -562,6 +564,7 @@ app.use((req, _res, next) => {
   next();
 });
 app.use(express.static(path.join(__dirname, "public")));
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
 app.post("/api/register", asyncRoute(async (req, res) => {
   const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
