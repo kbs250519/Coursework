@@ -950,19 +950,12 @@ function createNewsCard({ title, excerpt, date, category, imageUrl, url }) {
 
   const media = document.createElement("div");
   media.className = "news-card-media";
-  if (imageUrl) {
-    const image = document.createElement("img");
-    image.src = imageUrl;
-    image.alt = "";
-    image.loading = "lazy";
-    image.addEventListener("error", () => media.remove(), { once: true });
-    media.append(image);
-  } else {
-    const placeholder = document.createElement("span");
-    placeholder.className = "news-card-placeholder";
-    placeholder.textContent = category || "Бібліотека";
-    media.append(placeholder);
-  }
+  const image = document.createElement("img");
+  image.src = getSafeHttpUrl(imageUrl) || demoLibraryNews[0].imageUrl;
+  image.alt = "";
+  image.loading = "lazy";
+  image.addEventListener("error", () => media.remove(), { once: true });
+  media.append(image);
   card.append(media);
 
   const content = document.createElement("div");
@@ -1011,17 +1004,20 @@ const demoLibraryNews = [
   {
     title: "Зустріч читацького клубу",
     excerpt: "Приєднуйтеся до розмови про улюблені книжки та відкрийте для себе нових авторів.",
-    category: "Подія"
+    category: "Подія",
+    imageUrl: "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1000&q=80"
   },
   {
     title: "Тиждень обміну книжками",
     excerpt: "Приносьте прочитані видання, знаходьте цікаві історії та діліться читацькими порадами.",
-    category: "Оголошення"
+    category: "Оголошення",
+    imageUrl: "https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=1000&q=80"
   },
   {
     title: "Нова добірка в каталозі",
     excerpt: "Перегляньте свіжі надходження й оберіть наступну книжку для читання.",
-    category: "Новини"
+    category: "Новини",
+    imageUrl: "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=1000&q=80"
   }
 ];
 
@@ -1050,7 +1046,7 @@ async function loadLibraryNews() {
       throw new Error("WordPress returned no posts.");
     }
 
-    const cards = posts.slice(0, 3).map((post) => {
+    const cards = posts.slice(0, 3).map((post, index) => {
       const embeddedMedia = post._embedded?.["wp:featuredmedia"]?.[0]?.source_url;
       const embeddedTerms = post._embedded?.["wp:term"]?.[0]?.[0]?.name;
       return createNewsCard({
@@ -1058,7 +1054,7 @@ async function loadLibraryNews() {
         excerpt: plainTextFromHtml(post.excerpt?.rendered),
         date: formatNewsDate(post.date),
         category: plainTextFromHtml(embeddedTerms) || "Новина",
-        imageUrl: getSafeHttpUrl(embeddedMedia),
+        imageUrl: getSafeHttpUrl(embeddedMedia) || demoLibraryNews[index].imageUrl,
         url: getSafeHttpUrl(post.link)
       });
     });
