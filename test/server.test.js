@@ -146,6 +146,18 @@ test("reader cannot access librarian-only operations", async () => {
   });
   assert.equal(bookResponse.status, 403);
 
+  const { response: staffResponse } = await api("/api/staff", {
+    method: "POST",
+    token: readerToken,
+    body: {
+      fullName: "Unauthorized Staff",
+      email: `unauthorized-${Date.now()}@example.test`,
+      password: "Reader456!",
+      role: "CASHIER"
+    }
+  });
+  assert.equal(staffResponse.status, 403);
+
   const { response: statsResponse } = await api("/api/loans/statistics", {
     token: readerToken
   });
@@ -155,6 +167,48 @@ test("reader cannot access librarian-only operations", async () => {
     token: adminToken
   });
   assert.equal(librarianStatsResponse.status, 200);
+});
+
+test("health endpoint confirms the API database is ready", async () => {
+  const { response, data } = await api("/api/health");
+  assert.equal(response.status, 200);
+  assert.deepEqual(data, { status: "ok", database: "ok" });
+});
+
+test("CORS allowlist and security headers are enforced", async () => {
+  const allowedOrigin = baseUrl;
+  const allowedResponse = await fetch(`${baseUrl}/api/health`, {
+    headers: { Origin: allowedOrigin }
+  });
+  assert.equal(allowedResponse.status, 200);
+  assert.equal(allowedResponse.headers.get("access-control-allow-origin"), allowedOrigin);
+  assert.equal(allowedResponse.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(allowedResponse.headers.get("x-powered-by"), null);
+
+  const rejectedResponse = await fetch(`${baseUrl}/api/health`, {
+    headers: { Origin: "https://not-allowed.example" }
+  });
+  assert.equal(rejectedResponse.status, 403);
+  assert.equal(rejectedResponse.headers.get("access-control-allow-origin"), null);
+});
+
+test("administrator can create a cashier account", async () => {
+  const email = `cashier-${Date.now()}@example.test`;
+  const { response, data } = await api("/api/staff", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      fullName: "Test Cashier",
+      email,
+      password: "Cashier456!",
+      role: "CASHIER"
+    }
+  });
+  assert.equal(response.status, 201, JSON.stringify(data));
+  assert.equal(data.user.role, "CASHIER");
+
+  const cashier = await login(email, "Cashier456!");
+  assert.equal(cashier.user.role, "CASHIER");
 });
 
 test("reservation is rejected when no copies remain", async () => {
@@ -219,4 +273,14 @@ test("overdue loan reports daily fine and overdue days", async () => {
   assert.ok(loan, "issued loan should appear in the reader account");
   assert.ok(loan.overdueDays >= 1);
   assert.equal(loan.fineAmount, loan.overdueDays * 10);
+});
+
+test("login rate limiter rejects repeated failed attempts", async () => {
+  for (let attempt = 0; attempt < 11; attempt += 1) {
+    const { response } = await api("/api/login", {
+      method: "POST",
+      body: { email: "wrong@example.test", password: "WrongPass123!" }
+    });
+    assert.equal(response.status, attempt < 10 ? 401 : 429);
+  }
 });

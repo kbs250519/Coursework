@@ -8,6 +8,8 @@ const {
 } = require("node:crypto");
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
 const swaggerUi = require("swagger-ui-express");
 const sqlite3 = require("sqlite3");
 const { open } = require("sqlite");
@@ -34,6 +36,38 @@ const BOOK_PREVIEW_SAMPLES = {
 const sessions = new Map();
 
 let db;
+let httpServer;
+let allowedCorsOrigins;
+
+function parseCorsOrigins() {
+  const defaultOrigins = [
+    `http://localhost:${PORT}`,
+    `http://127.0.0.1:${PORT}`,
+    "http://localhost:8080",
+    "http://127.0.0.1:8080"
+  ];
+  const configuredOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(",")
+    : defaultOrigins;
+
+  return new Set(configuredOrigins.map((value) => {
+    const origin = value.trim().replace(/\/+$/, "");
+    let url;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new Error(`Некоректне значення CORS_ORIGINS: "${value}".`);
+    }
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.pathname !== "/" || url.search || url.hash ||
+      url.username || url.password
+    ) {
+      throw new Error(`CORS_ORIGINS приймає лише HTTP(S) origins: "${value}".`);
+    }
+    return url.origin;
+  }));
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -112,6 +146,27 @@ function requireRole(...roles) {
     next();
   };
 }
+
+const loginRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "Забагато невдалих спроб входу. Спробуйте пізніше." });
+  }
+});
+
+const registrationRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "Забагато реєстрацій із цієї адреси. Спробуйте пізніше." });
+  }
+});
 
 function loanFineFields(alias = "loans") {
   const endDate = `CASE WHEN ${alias}.status = 'RETURNED'
@@ -557,7 +612,21 @@ async function addSaleItems(sales) {
   return sales;
 }
 
-app.use(cors());
+app.disable("x-powered-by");
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+  strictTransportSecurity: false
+}));
+app.use(cors({
+  origin(origin, callback) {
+    if (origin === undefined || allowedCorsOrigins.has(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new HttpError(403, "Доступ із цього домену заборонений."));
+  }
+}));
 app.use(express.json());
 app.use((req, _res, next) => {
   req.body = req.body || {};
@@ -566,7 +635,15 @@ app.use((req, _res, next) => {
 app.use(express.static(path.join(__dirname, "public")));
 app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
-app.post("/api/register", asyncRoute(async (req, res) => {
+app.get("/api/health", asyncRoute(async (_req, res) => {
+  const database = await db.get("SELECT 1 AS available");
+  if (database.available !== 1) {
+    throw new HttpError(503, "База даних недоступна.");
+  }
+  res.json({ status: "ok", database: "ok" });
+}));
+
+app.post("/api/register", registrationRateLimit, asyncRoute(async (req, res) => {
   const fullName = typeof req.body.fullName === "string" ? req.body.fullName.trim() : "";
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body.password === "string" ? req.body.password : "";
@@ -594,7 +671,7 @@ app.post("/api/register", asyncRoute(async (req, res) => {
   res.status(201).json({ user: publicUser(user), token: createSession(user) });
 }));
 
-app.post("/api/login", asyncRoute(async (req, res) => {
+app.post("/api/login", loginRateLimit, asyncRoute(async (req, res) => {
   const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body.password === "string" ? req.body.password : "";
   if (email.length > 254 || password.length > 128) {
@@ -625,9 +702,9 @@ app.post(
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       email.length > 254 ||
       password.length < 8 || password.length > 128 ||
-      role !== "ADMIN"
+      !["ADMIN", "CASHIER"].includes(role)
     ) {
-      throw new HttpError(400, "Перевірте ім’я, електронну адресу, пароль і роль бібліотекаря.");
+      throw new HttpError(400, "Перевірте ім’я, електронну адресу, пароль і роль працівника.");
     }
 
     const passwordHash = await hashPassword(password);
@@ -1764,6 +1841,7 @@ app.use((error, _req, res, _next) => {
 });
 
 async function startServer() {
+  allowedCorsOrigins = parseCorsOrigins();
   db = await open({
     filename: databasePath,
     driver: sqlite3.Database
@@ -1771,7 +1849,27 @@ async function startServer() {
   await createTables();
   await addSeedData();
 
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT);
+  httpServer.on("error", async (error) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(
+        `Порт ${PORT} уже зайнятий. Закрийте попередній сервер або задайте інший порт через змінну PORT.`
+      );
+    } else {
+      console.error("Не вдалося запустити HTTP-сервер:", error);
+    }
+    if (db) {
+      const connection = db;
+      db = undefined;
+      try {
+        await connection.close();
+      } catch (closeError) {
+        console.error("Не вдалося закрити базу даних після помилки запуску:", closeError);
+      }
+    }
+    process.exitCode = 1;
+  });
+  httpServer.on("listening", () => {
     console.log(`Сервер запущено: ${siteUrl}`);
     console.log("Демо-профілі для перевірки: admin@library.local / Admin123!, reader@library.local / Reader123!");
     openBrowser();
@@ -1820,9 +1918,24 @@ startServer().catch((error) => {
 });
 
 async function closeServer() {
-  if (db) await db.close();
-  process.exit(0);
+  if (httpServer && httpServer.listening) {
+    await new Promise((resolve, reject) => {
+      httpServer.close((error) => error ? reject(error) : resolve());
+    });
+  }
+  if (db) {
+    const connection = db;
+    db = undefined;
+    await connection.close();
+  }
 }
 
-process.on("SIGINT", closeServer);
-process.on("SIGTERM", closeServer);
+function handleShutdown() {
+  closeServer().catch((error) => {
+    console.error("Не вдалося коректно зупинити сервер:", error);
+    process.exitCode = 1;
+  });
+}
+
+process.once("SIGINT", handleShutdown);
+process.once("SIGTERM", handleShutdown);

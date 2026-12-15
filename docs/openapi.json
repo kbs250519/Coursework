@@ -28,7 +28,33 @@
         "responses": {
           "201": { "$ref": "#/components/responses/Created" },
           "400": { "$ref": "#/components/responses/BadRequest" },
-          "409": { "$ref": "#/components/responses/Conflict" }
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": ["Library"],
+        "summary": "Перевірити готовність API та SQLite",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Сервер і база даних доступні",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status", "database"],
+                  "properties": {
+                    "status": { "type": "string", "enum": ["ok"] },
+                    "database": { "type": "string", "enum": ["ok"] }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -41,14 +67,15 @@
         "responses": {
           "200": { "$ref": "#/components/responses/Ok" },
           "400": { "$ref": "#/components/responses/BadRequest" },
-          "401": { "$ref": "#/components/responses/Unauthorized" }
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
     "/api/staff": {
       "post": {
         "tags": ["Authentication"],
-        "summary": "Створити обліковий запис адміністратора",
+        "summary": "Створити обліковий запис бібліотекаря або касира",
         "description": "Доступно лише ADMIN.",
         "operationId": "createStaffAccount",
         "security": [{ "BearerAuth": [] }],
@@ -90,7 +117,7 @@
         "summary": "Переглянути та відфільтрувати каталог книг",
         "operationId": "listBooks",
         "parameters": [
-          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Пошук за назвою, автором, жанром або ISBN" },
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Пошук за назвою, автором або ISBN" },
           { "name": "genre", "in": "query", "schema": { "type": "string" } },
           { "name": "availability", "in": "query", "schema": { "type": "string", "enum": ["available", "unavailable"] } }
         ],
@@ -576,7 +603,7 @@
                 "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
                 "email": { "type": "string", "format": "email" },
                 "password": { "type": "string", "minLength": 8 },
-                "role": { "type": "string", "enum": ["ADMIN"] }
+                "role": { "type": "string", "enum": ["ADMIN", "CASHIER"] }
               }
             }
           }
@@ -742,6 +769,14 @@
       },
       "Conflict": {
         "description": "Операція конфліктує з наявним станом або залишком",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "TooManyRequests": {
+        "description": "Перевищено ліміт спроб за часовий проміжок",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "ServiceUnavailable": {
+        "description": "База даних тимчасово недоступна",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       }
     },
