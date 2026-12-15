@@ -1,11 +1,12 @@
 const TOKEN_KEY = "libraryToken";
 const USER_KEY = "libraryUser";
 const CART_KEY = "libraryCart";
-const BOOK_COVER_FALLBACKS = [
-  "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1000&q=80",
-  "https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=1000&q=80",
-  "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=1000&q=80"
-];
+const BOOK_COVER_IDS_BY_ISBN = {
+  "9789660387653": 11215279,
+  "9789660398765": 13270722,
+  "9789660398766": 6071630,
+  "9789660398767": 4377911
+};
 
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let currentUser = readSavedUser();
@@ -257,19 +258,20 @@ function addToCart(bookId) {
   showToast("Книгу додано до кошика.");
 }
 
-function setBookCover(image, book, index) {
-  const fallbackImage = BOOK_COVER_FALLBACKS[
-    Math.abs(Number(book.id) || index) % BOOK_COVER_FALLBACKS.length
-  ];
+function setBookCover(image, book) {
   const isbn = typeof book.isbn === "string" ? book.isbn.trim() : "";
-  const primaryImage = getSafeHttpUrl(book.coverUrl) ||
-    (isbn
-      ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(isbn)}-L.jpg?default=false`
-      : fallbackImage);
-  let fallbackAttempted = false;
+  const coverId = BOOK_COVER_IDS_BY_ISBN[isbn];
+  const isbnCover = isbn
+    ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(isbn)}-L.jpg?default=false`
+    : "";
+  const fallbackImage = coverId
+    ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg?default=false`
+    : isbnCover;
+  const primaryImage = getSafeHttpUrl(book.coverUrl) || fallbackImage;
+  let fallbackAttempted = primaryImage === fallbackImage;
 
   image.onerror = () => {
-    if (!fallbackAttempted && image.src !== fallbackImage) {
+    if (!fallbackAttempted && fallbackImage) {
       fallbackAttempted = true;
       image.src = fallbackImage;
       return;
@@ -277,7 +279,8 @@ function setBookCover(image, book, index) {
     image.onerror = null;
     image.removeAttribute("src");
   };
-  image.src = primaryImage;
+  if (primaryImage) image.src = primaryImage;
+  else image.removeAttribute("src");
 }
 
 function bookRatingLabel(book) {
@@ -318,7 +321,7 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
     const cover = document.createElement("div");
     cover.className = "book-cover";
     const image = document.createElement("img");
-    setBookCover(image, book, index);
+    setBookCover(image, book);
     image.alt = `Обкладинка книги «${book.title}»`;
     image.loading = "lazy";
     cover.append(image);
@@ -444,7 +447,7 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
     detailsButton.type = "button";
     detailsButton.className = "button button-quiet";
     detailsButton.textContent = "Докладніше";
-    detailsButton.addEventListener("click", () => openBookDialog(book, index));
+    detailsButton.addEventListener("click", () => openBookDialog(book));
     actions.append(detailsButton);
 
     if (book.hasPreview) {
@@ -510,11 +513,11 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
   }
 }
 
-function openBookDialog(book, index) {
+function openBookDialog(book) {
   selectedBook = book;
   const dialog = document.querySelector("#book-dialog");
   const image = document.querySelector("#book-dialog-image");
-  setBookCover(image, book, index);
+  setBookCover(image, book);
   image.alt = `Обкладинка книги «${book.title}»`;
   document.querySelector("#book-dialog-title").textContent = book.title;
   document.querySelector("#book-dialog-genre").textContent = book.genre;
@@ -1131,7 +1134,7 @@ async function loadReaderFavorites() {
       detailsButton.className = "button button-quiet";
       detailsButton.type = "button";
       detailsButton.textContent = "Докладніше";
-      detailsButton.addEventListener("click", () => openBookDialog(book, index));
+      detailsButton.addEventListener("click", () => openBookDialog(book));
       const removeButton = document.createElement("button");
       removeButton.className = "button button-quiet";
       removeButton.type = "button";
