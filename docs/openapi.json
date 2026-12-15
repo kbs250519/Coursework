@@ -48,7 +48,7 @@
     "/api/staff": {
       "post": {
         "tags": ["Authentication"],
-        "summary": "Створити обліковий запис бібліотекаря або касира",
+        "summary": "Створити обліковий запис адміністратора",
         "description": "Доступно лише ADMIN.",
         "operationId": "createStaffAccount",
         "security": [{ "BearerAuth": [] }],
@@ -359,7 +359,7 @@
       "get": {
         "tags": ["Reader account"],
         "summary": "Переглянути позики користувача",
-        "description": "Читач може переглядати власні позики; ADMIN та CASHIER можуть переглядати записи користувачів.",
+        "description": "Читач може переглядати лише власні позики; ADMIN може переглядати позики будь-якого користувача.",
         "operationId": "listUserLoans",
         "security": [{ "BearerAuth": [] }],
         "parameters": [{ "$ref": "#/components/parameters/UserId" }],
@@ -576,7 +576,7 @@
                 "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
                 "email": { "type": "string", "format": "email" },
                 "password": { "type": "string", "minLength": 8 },
-                "role": { "type": "string", "enum": ["CASHIER", "ADMIN"] }
+                "role": { "type": "string", "enum": ["ADMIN"] }
               }
             }
           }
@@ -602,7 +602,7 @@
           "application/json": {
             "schema": {
               "type": "object",
-              "required": ["title", "author", "genre", "isbn", "price", "totalCopies"],
+              "required": ["title", "author", "publishYear", "genre", "description", "isbn", "totalCopies"],
               "properties": {
                 "title": { "type": "string", "maxLength": 200 },
                 "author": { "type": "string", "maxLength": 160 },
@@ -610,9 +610,9 @@
                 "isbn": { "type": "string", "maxLength": 20 },
                 "description": { "type": "string", "maxLength": 2000 },
                 "previewText": { "type": "string", "maxLength": 6000 },
-                "coverUrl": { "type": "string", "format": "uri" },
+                "coverUrl": { "type": "string", "maxLength": 2048 },
                 "price": { "type": "number", "minimum": 0 },
-                "totalCopies": { "type": "integer", "minimum": 0 }
+                "totalCopies": { "type": "integer", "minimum": 1, "maximum": 100000 }
               }
             }
           }
@@ -624,10 +624,10 @@
           "application/json": {
             "schema": {
               "type": "object",
-              "required": ["rating"],
+              "required": ["rating", "reviewText"],
               "properties": {
                 "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
-                "reviewText": { "type": "string", "maxLength": 1000 }
+                "reviewText": { "type": "string", "minLength": 1, "maxLength": 2000 }
               }
             }
           }
