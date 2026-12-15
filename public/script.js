@@ -1,6 +1,11 @@
 const TOKEN_KEY = "libraryToken";
 const USER_KEY = "libraryUser";
 const CART_KEY = "libraryCart";
+const BOOK_COVER_FALLBACKS = [
+  "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1000&q=80",
+  "https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=1000&q=80",
+  "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=1000&q=80"
+];
 
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let currentUser = readSavedUser();
@@ -222,37 +227,6 @@ function updateUserInterface() {
   updateCartBadge();
 }
 
-function escapeXml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-}
-
-function splitCoverTitle(title) {
-  const words = title.split(/\s+/);
-  const lines = [];
-  let line = "";
-
-  for (const word of words) {
-    const nextLine = line ? `${line} ${word}` : word;
-    if (nextLine.length > 18 && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = nextLine;
-    }
-  }
-  if (line) lines.push(line);
-  if (lines.length > 3) {
-    lines.length = 3;
-    lines[2] = `${lines[2].slice(0, 15)}…`;
-  }
-  return lines;
-}
-
 function formatPrice(value, settings = currencySettings) {
   const price = Number(value);
   return price === 0
@@ -283,41 +257,27 @@ function addToCart(bookId) {
   showToast("Книгу додано до кошика.");
 }
 
-function createCoverImage(book, index) {
-  const palettes = [
-    ["#315d49", "#d9b675", "#f7edda"],
-    ["#6d4550", "#d8a880", "#f6e8d8"],
-    ["#435975", "#c79c63", "#f3eadc"],
-    ["#7a5943", "#d9c08c", "#faf1df"]
+function setBookCover(image, book, index) {
+  const fallbackImage = BOOK_COVER_FALLBACKS[
+    Math.abs(Number(book.id) || index) % BOOK_COVER_FALLBACKS.length
   ];
-  const [background, accent, paper] = palettes[index % palettes.length];
-  const titleLines = splitCoverTitle(book.title)
-    .map((line, lineIndex) =>
-      `<tspan x="38" dy="${lineIndex === 0 ? 0 : 42}">${escapeXml(line)}</tspan>`
-    )
-    .join("");
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560">
-      <defs>
-        <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="${paper}"/>
-          <stop offset="1" stop-color="#e7d8bd"/>
-        </linearGradient>
-      </defs>
-      <rect width="400" height="560" fill="${background}"/>
-      <rect x="17" y="17" width="366" height="526" rx="8" fill="url(#paper)"/>
-      <path d="M17 17h24v526H17z" fill="${accent}"/>
-      <circle cx="310" cy="112" r="52" fill="${accent}" opacity=".72"/>
-      <circle cx="310" cy="112" r="36" fill="none" stroke="${background}" stroke-width="2"/>
-      <path d="M268 112h84M310 70v84" stroke="${background}" stroke-width="1.5" opacity=".8"/>
-      <text x="54" y="76" fill="${background}" font-family="Georgia,serif" font-size="15" letter-spacing="3">ЧИТАЛЬНЯ</text>
-      <path d="M54 96h160" stroke="${accent}" stroke-width="3"/>
-      <text x="54" y="230" fill="${background}" font-family="Georgia,serif" font-size="34" font-weight="700">${titleLines}</text>
-      <path d="M54 382h235" stroke="${accent}" stroke-width="2"/>
-      <text x="54" y="418" fill="${background}" font-family="Arial,sans-serif" font-size="17">${escapeXml(book.author)}</text>
-      <text x="54" y="500" fill="${background}" font-family="Arial,sans-serif" font-size="12" letter-spacing="2">УНІВЕРСИТЕТСЬКА БІБЛІОТЕКА</text>
-    </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const isbn = typeof book.isbn === "string" ? book.isbn.trim() : "";
+  const primaryImage = getSafeHttpUrl(book.coverUrl) ||
+    (isbn
+      ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(isbn)}-L.jpg?default=false`
+      : fallbackImage);
+  let fallbackAttempted = false;
+
+  image.onerror = () => {
+    if (!fallbackAttempted && image.src !== fallbackImage) {
+      fallbackAttempted = true;
+      image.src = fallbackImage;
+      return;
+    }
+    image.onerror = null;
+    image.removeAttribute("src");
+  };
+  image.src = primaryImage;
 }
 
 function bookRatingLabel(book) {
@@ -358,12 +318,9 @@ function renderBooks(books, gridSelector = "#book-grid", countSelector = "#book-
     const cover = document.createElement("div");
     cover.className = "book-cover";
     const image = document.createElement("img");
-    image.src = book.coverUrl || createCoverImage(book, index);
+    setBookCover(image, book, index);
     image.alt = `Обкладинка книги «${book.title}»`;
     image.loading = "lazy";
-    image.addEventListener("error", () => {
-      image.src = createCoverImage(book, index);
-    }, { once: true });
     cover.append(image);
 
     const availability = document.createElement("span");
@@ -557,12 +514,8 @@ function openBookDialog(book, index) {
   selectedBook = book;
   const dialog = document.querySelector("#book-dialog");
   const image = document.querySelector("#book-dialog-image");
-  image.src = book.coverUrl || createCoverImage(book, index);
+  setBookCover(image, book, index);
   image.alt = `Обкладинка книги «${book.title}»`;
-  image.onerror = () => {
-    image.onerror = null;
-    image.src = createCoverImage(book, index);
-  };
   document.querySelector("#book-dialog-title").textContent = book.title;
   document.querySelector("#book-dialog-genre").textContent = book.genre;
   document.querySelector("#book-dialog-author").textContent =
